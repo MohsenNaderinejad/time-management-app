@@ -5,3 +5,5 @@
 Thumbs.db
 graphify-out/
 .graphifyignore
+tools/e2e/out/
+__pycache__/

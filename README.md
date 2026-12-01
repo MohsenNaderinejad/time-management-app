@@ -131,7 +131,18 @@ docs/design/style-decision.md   palette, contrast numbers, type, spacing, motion
 
 All times are local wall-clock minutes and dates are `YYYY-MM-DD` strings built from local getters (never `toISOString()`, which shifts days in UTC+3:30).
 
-**Tests**: open `tests/tests.html` in the browser. It covers the date math and everything in `js/domain/`.
+**Tests**
+
+- `tests/tests.html`: open it in the browser. It covers the date math and everything in `js/domain/`.
+- `tools/e2e/`: end-to-end suites that drive the real app in headless Chrome (drag, keys, quick-add, saving, conflicts, recurrence, focus timer, contrast). Python 3 standard library plus an installed Chrome, Chromium or Edge; nothing to install.
+
+  ```sh
+  python3 tools/e2e/run_all.py               # all suites, exit code 1 on any failure
+  python3 tools/e2e/run_all.py features io   # just some of them
+  python3 tools/e2e/test_interactions.py     # one suite directly
+  ```
+
+  Each suite starts its own local web server and a throwaway browser profile. The native file pickers cannot be clicked headlessly, so they are replaced by handles from the browser's private file system (`PICKER_STUB` in `tools/e2e/cdp.py`); that needs a real `http://localhost` origin, which is why the suites do not use `file://` (except `test_offline.py`, which checks the real `file://` entry point). Screenshots land in `tools/e2e/out/`. Set `CHROME=/path/to/browser` if it is not on `PATH`.
 
 ### Adding a feature
 

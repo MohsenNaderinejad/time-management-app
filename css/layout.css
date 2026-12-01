@@ -99,12 +99,12 @@
 }
 @media (max-width: 1000px) {
   .pill .pill-text { display: none; }  /* dot only; full text stays in the tooltip */
-  .quickadd { min-width: 140px; }
+  .topbar .quickadd { min-width: 140px; }
   .topbar { gap: var(--space-2); }
 }
 @media (max-width: 860px) {
   .period-title { font-size: var(--fs-14); }
-  .quickadd { min-width: 96px; }
+  .topbar .quickadd { min-width: 96px; }
   #btn-today { display: none; }  /* "t" still jumps to today */
 }
 @media (max-width: 900px) {
