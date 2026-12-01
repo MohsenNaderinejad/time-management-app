@@ -83,6 +83,11 @@ CREATE INDEX idx_blocks_rule_date ON blocks(rule_id, rule_date);
 CREATE INDEX idx_tasks_status     ON tasks(status, sort_order);
 `,
     },
+    {
+      version: 2,
+      // Task priority: 0 none, 1 low, 2 medium, 3 high. Task descriptions use the existing notes column.
+      up: 'ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0 CHECK (priority BETWEEN 0 AND 3);',
+    },
   ];
 
   const SETTINGS_DEFAULTS = {

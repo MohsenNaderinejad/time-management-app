@@ -51,7 +51,7 @@ Every change is saved to the file about a second later. The pill in the top bar 
 - **Day / week**: drag on empty grid to create a block, drag a block to move it (across days in week view), drag its top or bottom edge to resize. Everything snaps to the slot (15 or 30 min). `Esc` cancels a drag. Double-click (or `Enter`) edits.
 - **Overlaps** are allowed and shown side by side with a dashed warning edge; hover for "Overlaps with: …".
 - **Status**: planned, done (muted with a check), skipped (striped, struck through).
-- **Inbox**: add tasks on the right (`i` toggles it), drag one onto the grid to schedule it (length = estimate or the default block length), or use its calendar button. Marking that block done offers to mark the task done too.
+- **Inbox**: add tasks on the right (`i` toggles it) with an optional description, priority (low / medium / high), category, estimate and due date. Open tasks are sorted by priority; double-click a task to edit it. Drag one onto the grid to schedule it (length = estimate or the default block length), or use its calendar button. Marking that block done offers to mark the task done too.
 - **Month**: per-day category bars sized by hours; click a day to open it.
 - **Stats** (`s`): planned vs done per category for a week, completion rate, free time per day.
 - **Recurring blocks**: choose *Repeat* in the block dialog or add `*daily`, `*weekdays`, `*weekly` in quick-add. Editing or deleting one occurrence asks **Only this** or **This and following** (the series is split, so past weeks keep their history).

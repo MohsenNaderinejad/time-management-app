@@ -256,9 +256,25 @@ kbd, .kbd {
 .task-title { font-size: var(--fs-13); font-weight: 500; overflow-wrap: anywhere; }
 .task-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: 2px; font-size: var(--fs-12); color: var(--text-muted); }
 .task-meta .overdue { color: var(--danger); font-weight: 500; }
+.task-desc {
+  margin-top: 2px; font-size: var(--fs-12); color: var(--text-muted);
+  white-space: pre-line; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.task .chip.prio { height: 18px; padding: 0 6px; color: var(--text); }
+.prio-1 { background: var(--surface-2); }
+.prio-2 { background: color-mix(in srgb, var(--warning) 16%, var(--surface)); }
+.prio-3 { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); font-weight: 600; }
+.inbox-form .textarea { min-height: 0; }
 .task.is-done .task-title { text-decoration: line-through; color: var(--text-muted); }
-.task-actions { display: flex; gap: 2px; opacity: 0; transition: opacity var(--transition); }
-.task:hover .task-actions, .task:focus-within .task-actions { opacity: 1; }
+/* Overlaid on hover/focus so they don't steal width from the text */
+.task-actions {
+  position: absolute; top: 4px; right: 4px;
+  display: flex; gap: 2px; padding: 2px;
+  border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-1);
+  opacity: 0; pointer-events: none; transition: opacity var(--transition);
+}
+.task:hover .task-actions, .task:focus-within .task-actions { opacity: 1; pointer-events: auto; }
 .empty { padding: var(--space-6) var(--space-3); text-align: center; color: var(--text-muted); font-size: var(--fs-13); }
 
 /* Drag ghost for a task being dragged to the grid */

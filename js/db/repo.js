@@ -34,7 +34,7 @@
   }
 
   const BLOCK_COLS = ['id', 'date', 'start_min', 'end_min', 'title', 'category_id', 'task_id', 'notes', 'status', 'rule_id', 'rule_date', 'created_at', 'updated_at'];
-  const TASK_COLS = ['id', 'title', 'category_id', 'estimate_min', 'due_date', 'notes', 'status', 'sort_order', 'created_at', 'updated_at'];
+  const TASK_COLS = ['id', 'title', 'category_id', 'estimate_min', 'due_date', 'notes', 'priority', 'status', 'sort_order', 'created_at', 'updated_at'];
   const RULE_COLS = ['id', 'title', 'category_id', 'notes', 'freq', 'by_weekday', 'start_min', 'end_min', 'dtstart', 'until', 'created_at', 'updated_at'];
   const CAT_COLS = ['id', 'name', 'slug', 'color', 'sort_order', 'archived', 'created_at'];
 
@@ -93,7 +93,7 @@
 
   // ---------- Tasks ----------
   const listTasks = () => S.all(`SELECT * FROM tasks WHERE status IN ('open','scheduled','done')
-    ORDER BY CASE status WHEN 'done' THEN 1 ELSE 0 END, sort_order, id`);
+    ORDER BY CASE status WHEN 'done' THEN 1 ELSE 0 END, priority DESC, sort_order, id`);
   const getTask = (id) => S.get('SELECT * FROM tasks WHERE id = ?', [id]);
   function createTask(t) {
     return tx(() => {

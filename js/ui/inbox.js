@@ -8,12 +8,18 @@
   let root = null;
   let showDone = false;
   // Draft of the add form survives re-renders.
-  const draft = { title: '', category: '', estimate: '', due: '' };
+  const draft = { title: '', category: '', estimate: '', due: '', priority: '0', description: '' };
+  const PRIORITY = ['None', 'Low', 'Medium', 'High'];
 
   function categorySelect(id, value, label) {
     return h('select', { class: 'select', id, 'aria-label': label },
       h('option', { value: '' }, 'No category'),
       st.activeCategories().map((c) => h('option', { value: String(c.id), selected: String(c.id) === String(value) }, c.name)));
+  }
+
+  function prioritySelect(id, value) {
+    return h('select', { class: 'select', id, 'aria-label': 'Priority' },
+      PRIORITY.map((label, i) => h('option', { value: String(i), selected: String(i) === String(value) }, i ? label + ' priority' : 'No priority')));
   }
 
   function parseEstimate(v) {
@@ -40,7 +46,9 @@
     }),
     h('div', { class: 'task-main', ondblclick: () => edit(t) },
       h('div', { class: 'task-title' }, t.title),
+      t.notes ? h('div', { class: 'task-desc' }, t.notes) : null,
       h('div', { class: 'task-meta' },
+        t.priority ? h('span', { class: 'chip prio prio-' + t.priority, title: PRIORITY[t.priority] + ' priority' }, PRIORITY[t.priority]) : null,
         c ? h('span', null, c.name) : null,
         t.estimate_min ? h('span', { class: 'num' }, '~' + D.fmtDuration(t.estimate_min)) : null,
         t.due_date ? h('span', { class: overdue ? 'overdue' : '' }, (overdue ? 'Overdue · ' : 'Due ') + D.label(t.due_date)) : null,
@@ -73,7 +81,8 @@
     const cat = categorySelect('te-cat', t.category_id, 'Category');
     const est = h('input', { class: 'input', id: 'te-est', type: 'number', min: '1', value: t.estimate_min || '' });
     const due = h('input', { class: 'input', id: 'te-due', type: 'date', value: t.due_date || '' });
-    const notes = h('textarea', { class: 'textarea', id: 'te-notes' }, t.notes);
+    const prio = prioritySelect('te-prio', t.priority);
+    const notes = h('textarea', { class: 'textarea', id: 'te-notes', rows: '5' }, t.notes);
     const err = h('p', { class: 'field-error', role: 'alert' });
     return modal({
       title: 'Edit task',
@@ -82,9 +91,11 @@
           h('div', { class: 'field' }, h('label', { for: 'te-title' }, 'Title'), title),
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'te-cat' }, 'Category'), cat),
+            h('div', { class: 'field' }, h('label', { for: 'te-prio' }, 'Priority'), prio)),
+          h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'te-est' }, 'Estimate (min)'), est),
             h('div', { class: 'field' }, h('label', { for: 'te-due' }, 'Due'), due)),
-          h('div', { class: 'field' }, h('label', { for: 'te-notes' }, 'Notes'), notes),
+          h('div', { class: 'field' }, h('label', { for: 'te-notes' }, 'Description'), notes),
           err);
         form.addEventListener('submit', (e) => {
           e.preventDefault();
@@ -92,7 +103,7 @@
           if (!title.value.trim()) { err.textContent = 'Title is required.'; return; }
           if (Number.isNaN(e2)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
           try {
-            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value });
+            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value });
             dlg.close('ok');
           } catch (ex) { err.textContent = ex.message; }
         });
@@ -115,11 +126,17 @@
     cat.addEventListener('change', () => { draft.category = cat.value; });
     const est = h('input', { class: 'input', id: 'inbox-est', type: 'number', min: '1', placeholder: 'min', value: draft.estimate, 'aria-label': 'Estimate in minutes', oninput: (e) => { draft.estimate = e.target.value; } });
     const due = h('input', { class: 'input', id: 'inbox-due', type: 'date', value: draft.due, 'aria-label': 'Due date', oninput: (e) => { draft.due = e.target.value; } });
+    const prio = prioritySelect('inbox-prio', draft.priority);
+    prio.addEventListener('change', () => { draft.priority = prio.value; });
+    const desc = h('textarea', { class: 'textarea', id: 'inbox-desc', rows: '2', placeholder: 'Description (optional)', 'aria-label': 'Description', oninput: (e) => { draft.description = e.target.value; } }, draft.description);
+    // Ctrl/Cmd+Enter adds from the description box (plain Enter makes a new line).
+    desc.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
     const err = h('p', { class: 'field-error', role: 'alert' });
     const form = h('form', { class: 'inbox-form' },
       h('label', { class: 'sr-only', for: 'inbox-title' }, 'New task title'),
       h('div', { class: 'row' }, title, h('button', { type: 'submit', class: 'btn btn-primary btn-icon', 'aria-label': 'Add task' }, icon('plus'))),
-      h('div', { class: 'row' }, cat),
+      desc,
+      h('div', { class: 'row' }, cat, prio),
       h('div', { class: 'row' }, est, due),
       err);
     form.addEventListener('submit', (e) => {
@@ -129,8 +146,9 @@
       if (!t) { title.focus(); return; }
       if (Number.isNaN(estimate)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
       try {
-        Object.assign(draft, { title: '', estimate: '', due: '' });
-        R.createTask({ title: t, category_id: draft.category ? +draft.category : null, estimate_min: estimate, due_date: draft.due || null });
+        R.createTask({ title: t, category_id: draft.category ? +draft.category : null, estimate_min: estimate, due_date: draft.due || null, notes: draft.description.trim(), priority: +draft.priority });
+        // Category and priority stay selected for the next task; the rest resets.
+        Object.assign(draft, { title: '', estimate: '', due: '', description: '' });
         requestAnimationFrame(() => { const el = document.getElementById('inbox-title'); if (el) el.focus(); });
       } catch (ex) { err.textContent = ex.message; }
     });
