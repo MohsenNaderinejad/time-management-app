@@ -1,0 +1,87 @@
+// View state (view, anchor date, selection) plus caches of settings and categories.
+// Emits view:changed, selection:changed, settings:changed.
+(function () {
+  'use strict';
+  const D = TB.dates;
+
+  const state = {
+    view: 'week',
+    anchor: D.today(),
+    selected: null,       // occurrence key
+    settings: {},
+    categories: [],
+    catById: new Map(),
+    lastOccs: new Map(),  // key → occurrence, from the last render
+
+    load() {
+      this.settings = TB.repo.getSettings();
+      this.refreshCategories();
+      this.view = ['day', 'week', 'month'].includes(this.settings.last_view) ? this.settings.last_view : 'week';
+      this.selected = null;
+      applyTheme(this.settings.theme);
+    },
+    refreshCategories() {
+      this.categories = TB.repo.listCategories();
+      this.catById = new Map(this.categories.map((c) => [c.id, c]));
+    },
+    activeCategories() { return this.categories.filter((c) => !c.archived); },
+    cat(id) { return id == null ? null : this.catById.get(id) || null; },
+
+    setView(v) {
+      if (v === this.view) return;
+      this.view = v;
+      this.select(null);
+      TB.repo.setSettings({ last_view: v });
+      TB.bus.emit('view:changed');
+    },
+    setAnchor(d) {
+      this.anchor = d;
+      TB.bus.emit('view:changed');
+    },
+    goToday() { this.setAnchor(D.today()); },
+    shift(dir) {
+      const a = this.anchor;
+      if (this.view === 'day') this.setAnchor(D.addDays(a, dir));
+      else if (this.view === 'week') this.setAnchor(D.addDays(a, 7 * dir));
+      else this.setAnchor(D.addMonths(a, dir));
+    },
+    openDay(d) { this.anchor = d; this.view = 'day'; this.select(null); TB.repo.setSettings({ last_view: 'day' }); TB.bus.emit('view:changed'); },
+
+    select(key) {
+      if (this.selected === key) return;
+      this.selected = key;
+      TB.bus.emit('selection:changed', key);
+    },
+    selectedOcc() { return this.selected ? this.lastOccs.get(this.selected) || null : null; },
+
+    // Dates shown by the current view.
+    dates() {
+      if (this.view === 'day') return [this.anchor];
+      if (this.view === 'week') return D.weekDates(this.anchor, this.settings.week_start);
+      return D.monthGrid(this.anchor, this.settings.week_start);
+    },
+
+    // Displayed occurrences for [a, b]: real blocks (minus tombstones) plus expanded recurring ones.
+    occurrences(a, b) {
+      const blocks = TB.repo.blocksInRange(a, b).map(TB.recurrence.fromBlock);
+      const virtual = TB.recurrence.expand(TB.repo.rulesInRange(a, b), TB.repo.overridesInRange(a, b), a, b);
+      return blocks.concat(virtual);
+    },
+  };
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme || 'system';
+  }
+
+  TB.bus.on('data:changed', () => {
+    const prev = state.settings;
+    state.settings = TB.repo.getSettings();
+    state.refreshCategories();
+    if (JSON.stringify(prev) !== JSON.stringify(state.settings)) {
+      applyTheme(state.settings.theme);
+      TB.bus.emit('settings:changed');
+    }
+  });
+
+  TB.state = state;
+})();

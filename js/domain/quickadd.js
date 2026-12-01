@@ -1,0 +1,179 @@
+// Pure: quick-add parser. Tokens in any order; everything else is the title.
+//   time   14:00 | 9am | 9:30pm           (a bare "3" is NOT a time)
+//   range  14-16 | 14:00-15:30 | 9am-11am | 9 to 11
+//   date   @today @tod @tomorrow @tom @mon..@sunday @2026-12-01 @01/12
+//   cat    #os  (exact slug, else unique prefix of slug or name)
+//   dur    ~90m ~1.5h ~1h30m
+//   repeat *daily *weekdays *weekly
+// ctx: { today, anchor, categories (active only), defaultBlockMin, slotMin }
+(function () {
+  'use strict';
+  const D = TB.dates;
+  const WEEKDAYS = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 };
+  const T = '\\d{1,2}(?::\\d{2})?(?:am|pm)?';
+  const RE_RANGE = new RegExp('^(' + T + ')(?:-|–|to)(' + T + ')$', 'i');
+  const RE_SEP = /^(-|–|to)$/i;
+
+  // → { h, m, mer, bare } or null
+  function lex(s) {
+    const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/i.exec(s);
+    if (!m) return null;
+    return { h: +m[1], m: m[2] ? +m[2] : 0, mer: m[3] ? m[3].toLowerCase() : null, bare: !m[2] && !m[3] };
+  }
+  function toMin(t, mer) {
+    mer = mer || t.mer;
+    if (t.m > 59) return null;
+    if (mer) {
+      if (t.h < 1 || t.h > 12) return null;
+      return ((t.h % 12) + (mer === 'pm' ? 12 : 0)) * 60 + t.m;
+    }
+    if (t.h > 24 || (t.h === 24 && t.m)) return null;
+    return t.h * 60 + t.m;
+  }
+  const isTimeLike = (s) => { const t = lex(s); return !!t && toMin(t) != null; };
+
+  function parseRange(a, b) {
+    const s = lex(a), e = lex(b);
+    if (!s || !e) return null;
+    let start, end;
+    if (s.mer || !e.mer) start = toMin(s);
+    else {
+      // "2-4pm": a bare start borrows the end's am/pm when that keeps it before the end
+      const borrowed = toMin(s, e.mer);
+      start = borrowed != null && borrowed < toMin(e) ? borrowed : toMin(s);
+    }
+    if (e.mer || !s.mer) end = toMin(e);
+    else {
+      const borrowed = toMin(e, s.mer);
+      end = borrowed != null && borrowed > start ? borrowed : toMin(e, s.mer === 'am' ? 'pm' : 'am');
+    }
+    if (start == null || end == null) return null;
+    if (end === 0 && start > 0) end = 1440; // "10pm-12am" ends at midnight
+    return { start, end };
+  }
+
+  function parseDate(v, today) {
+    v = v.toLowerCase();
+    if (v === 'today' || v === 'tod') return today;
+    if (v === 'tomorrow' || v === 'tom') return D.addDays(today, 1);
+    if (v in WEEKDAYS) return D.addDays(today, (WEEKDAYS[v] - D.dow(today) + 7) % 7);
+    if (D.isValid(v)) return v;
+    const m = /^(\d{1,2})\/(\d{1,2})$/.exec(v);
+    if (m) {
+      const s = today.slice(0, 4) + '-' + D.pad2(+m[2]) + '-' + D.pad2(+m[1]);
+      if (D.isValid(s)) return s;
+    }
+    return null;
+  }
+
+  function parseDur(v) {
+    const m = /^(?:(\d+)h(\d+)m|(\d+(?:\.\d+)?)h|(\d+)m)$/i.exec(v);
+    if (!m) return null;
+    const min = m[1] ? +m[1] * 60 + +m[2] : m[3] ? Math.round(parseFloat(m[3]) * 60) : +m[4];
+    return min > 0 ? min : null;
+  }
+
+  function findCategory(ident, cats) {
+    const q = ident.toLowerCase();
+    const exact = cats.filter((c) => c.slug.toLowerCase() === q);
+    if (exact.length === 1) return { cat: exact[0] };
+    const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const hits = cats.filter((c) => c.slug.toLowerCase().startsWith(q) || norm(c.name).startsWith(norm(q)));
+    if (hits.length === 1) return { cat: hits[0] };
+    if (!hits.length) return { error: 'Unknown category #' + ident };
+    return { error: 'Ambiguous #' + ident + ': ' + hits.map((c) => c.name + ' (#' + c.slug + ')').join(', ') };
+  }
+
+  function snap(m, slot) { return Math.round(m / slot) * slot; }
+
+  function parse(input, ctx) {
+    const fail = (error) => ({ ok: false, error });
+    const raw = String(input || '').trim().split(/\s+/).filter(Boolean);
+
+    // Merge spaced ranges: "9 to 11", "14:00 - 15:30"
+    const toks = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (i + 2 < raw.length && RE_SEP.test(raw[i + 1]) && isTimeLike(raw[i]) && isTimeLike(raw[i + 2])) {
+        toks.push(raw[i] + '-' + raw[i + 2]);
+        i += 2;
+      } else toks.push(raw[i]);
+    }
+
+    let range = null, time = null, date = null, cat = null, dur = null, repeat = null;
+    const title = [];
+    const once = (cur, what) => { if (cur != null) throw new Error('Only one ' + what + ' allowed'); };
+    try {
+      for (const t of toks) {
+        const first = t[0];
+        if (first === '@') {
+          once(date, 'date');
+          date = parseDate(t.slice(1), ctx.today);
+          if (!date) throw new Error('Unknown date ' + t);
+        } else if (first === '#' && t.length > 1) {
+          once(cat, 'category');
+          const r = findCategory(t.slice(1), ctx.categories);
+          if (r.error) throw new Error(r.error);
+          cat = r.cat;
+        } else if (first === '~') {
+          once(dur, 'duration');
+          dur = parseDur(t.slice(1));
+          if (!dur) throw new Error('Bad duration ' + t + ' (try ~90m, ~1.5h, ~1h30m)');
+        } else if (first === '*') {
+          once(repeat, 'repeat');
+          repeat = t.slice(1).toLowerCase();
+          if (!['daily', 'weekdays', 'weekly'].includes(repeat)) throw new Error('Repeat must be *daily, *weekdays or *weekly');
+        } else if (RE_RANGE.test(t)) {
+          const m = RE_RANGE.exec(t);
+          const r = parseRange(m[1], m[2]);
+          if (!r) throw new Error('Bad time range ' + t);
+          once(range || time, 'time');
+          range = r;
+        } else if (/^\d{1,2}(:\d{2}|(:\d{2})?(am|pm))$/i.test(t)) {
+          const min = toMin(lex(t));
+          if (min == null || min >= 1440) throw new Error('Bad time ' + t);
+          once(range || time, 'time');
+          time = min;
+        } else title.push(t);
+      }
+    } catch (e) {
+      return fail(e.message);
+    }
+
+    const text = title.join(' ').trim();
+    if (!text) return fail('Title is empty');
+    const warnings = [];
+    const base = { ok: true, title: text, category_id: cat ? cat.id : null, category: cat, warnings };
+
+    if (range == null && time == null) {
+      if (repeat) return fail('A repeat needs a time (e.g. 9-11)');
+      return Object.assign(base, { kind: 'task', estimate_min: dur, due_date: date });
+    }
+
+    const day = date || ctx.anchor;
+    let start, end;
+    if (range) {
+      start = range.start;
+      end = range.end;
+      if (start >= 1440) return fail('Start must be before midnight');
+      if (end <= start) return fail('End must be after start');
+      if (dur) warnings.push('~duration ignored because a range was given');
+    } else {
+      start = time;
+      end = start + (dur || ctx.defaultBlockMin);
+      if (end > 1440) return fail('Block would run past midnight');
+    }
+    const slot = ctx.slotMin;
+    if (start % slot || end % slot) {
+      const s = Math.min(snap(start, slot), 1440 - slot);
+      const e = Math.min(Math.max(snap(end, slot), s + slot), 1440);
+      warnings.push('Off the ' + slot + '-min grid, will snap to ' + D.fmtMin(s) + '–' + D.fmtMin(e));
+      start = s;
+      end = e;
+    }
+    Object.assign(base, { date: day, start_min: start, end_min: end });
+    if (!repeat) return Object.assign(base, { kind: 'block' });
+    return Object.assign(base, { kind: 'rule', freq: repeat, by_weekday: repeat === 'weekly' ? TB.recurrence.weekdayBit(day) : 0 });
+  }
+
+  TB.quickadd = { parse };
+})();

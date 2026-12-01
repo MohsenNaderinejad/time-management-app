@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timebox tests</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; color: #0f172a; }
+  .pass { color: #15803d; } .fail { color: #b91c1c; font-weight: 600; }
+  pre { margin: 0 0 0 20px; color: #b91c1c; white-space: pre-wrap; }
+  #summary { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+</style>
+<script defer src="../js/core/ns.js"></script>
+<script defer src="../js/core/bus.js"></script>
+<script defer src="../js/core/dates.js"></script>
+<script defer src="../js/domain/recurrence.js"></script>
+<script defer src="../js/domain/layout.js"></script>
+<script defer src="../js/domain/quickadd.js"></script>
+<script defer src="../js/domain/stats.js"></script>
+</head>
+<body>
+<div id="summary">Running…</div>
+<div id="out"></div>
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const out = document.getElementById('out');
+  let pass = 0, fail = 0;
+  function test(name, fn) {
+    const row = document.createElement('div');
+    try { fn(); pass++; row.className = 'pass'; row.textContent = '✓ ' + name; }
+    catch (e) { fail++; row.className = 'fail'; row.textContent = '✗ ' + name; const p = document.createElement('pre'); p.textContent = e.message; row.append(p); }
+    out.append(row);
+  }
+  const j = (v) => JSON.stringify(v);
+  function eq(a, b, msg) { if (j(a) !== j(b)) throw new Error((msg ? msg + ': ' : '') + 'expected ' + j(b) + ', got ' + j(a)); }
+  function ok(c, msg) { if (!c) throw new Error(msg || 'expected truthy'); }
+  const D = TB.dates;
+
+  // ---------- dates ----------
+  test('dates: toDateStr uses local fields (no UTC shift at 00:30)', () => {
+    eq(D.toDateStr(new Date(2026, 2, 21, 0, 30)), '2026-03-21');
+    eq(D.toDateStr(new Date(2026, 2, 20, 23, 59)), '2026-03-20');
+  });
+  test('dates: addDays across month, year and DST-ish boundaries', () => {
+    eq(D.addDays('2026-12-31', 1), '2027-01-01');
+    eq(D.addDays('2026-03-01', -1), '2026-02-28');
+    eq(D.addDays('2028-02-28', 1), '2028-02-29');
+    eq(D.addDays('2026-03-21', 1), '2026-03-22');
+  });
+  test('dates: diffDays', () => {
+    eq(D.diffDays('2026-12-01', '2026-12-08'), 7);
+    eq(D.diffDays('2026-12-08', '2026-12-01'), -7);
+    eq(D.diffDays('2026-03-20', '2026-03-23'), 3);
+  });
+  test('dates: startOfWeek for Mon, Sat and Sun starts', () => {
+    eq(D.startOfWeek('2026-12-01', 1), '2026-11-30'); // Tue → Mon
+    eq(D.startOfWeek('2026-12-01', 6), '2026-11-28'); // → Sat
+    eq(D.startOfWeek('2026-12-01', 0), '2026-11-29'); // → Sun
+    eq(D.startOfWeek('2026-11-30', 1), '2026-11-30');
+  });
+  test('dates: monthGrid is 42 days starting on week start, contains the 1st', () => {
+    const g = D.monthGrid('2026-12-15', 1);
+    eq(g.length, 42); eq(g[0], '2026-11-30'); ok(g.includes('2026-12-01')); eq(D.dow(g[0]), 1);
+  });
+  test('dates: addMonths clamps day', () => {
+    eq(D.addMonths('2026-01-31', 1), '2026-02-28');
+    eq(D.addMonths('2026-12-15', 1), '2027-01-15');
+    eq(D.addMonths('2026-01-15', -1), '2025-12-15');
+  });
+  test('dates: isValid and fmtMin', () => {
+    ok(D.isValid('2026-02-28')); ok(!D.isValid('2026-02-30')); ok(!D.isValid('2026-2-3'));
+    eq(D.fmtMin(0), '00:00'); eq(D.fmtMin(570), '09:30'); eq(D.fmtMin(1440), '24:00');
+  });
+
+  // ---------- layout ----------
+  const blk = (key, s, e, extra) => Object.assign({ key, start_min: s, end_min: e, title: key, status: 'planned' }, extra);
+  test('layout: touching blocks do not overlap and get full width', () => {
+    const m = TB.layout.layoutDay([blk('a', 540, 600), blk('b', 600, 660)]);
+    eq(m.get('a'), { col: 0, cols: 1, overlapsWith: [] });
+    eq(m.get('b'), { col: 0, cols: 1, overlapsWith: [] });
+  });
+  test('layout: overlapping blocks side by side and flagged', () => {
+    const m = TB.layout.layoutDay([blk('a', 540, 660), blk('b', 600, 700), blk('c', 700, 720)]);
+    eq(m.get('a').cols, 2); eq(m.get('b').cols, 2); ok(m.get('a').col !== m.get('b').col);
+    eq(m.get('a').overlapsWith, ['b']); eq(m.get('c'), { col: 0, cols: 1, overlapsWith: [] });
+  });
+  test('layout: column reuse inside a cluster (3 blocks, 2 columns)', () => {
+    const m = TB.layout.layoutDay([blk('a', 0, 120), blk('b', 0, 60), blk('c', 60, 120)]);
+    eq(m.get('a').cols, 2); eq(m.get('b').col, m.get('c').col);
+    eq(m.get('b').overlapsWith, ['a']);
+  });
+  test('layout: cancelled tombstones are never laid out', () => {
+    const m = TB.layout.layoutDay([blk('a', 0, 60), blk('t', 0, 60, { status: 'cancelled' })]);
+    ok(!m.has('t')); eq(m.get('a').cols, 1);
+  });
+
+  // ---------- recurrence ----------
+  const rule = (o) => Object.assign({ id: 1, title: 'R', category_id: null, notes: '', freq: 'weekly', by_weekday: 0, start_min: 540, end_min: 600, dtstart: '2026-11-01', until: null }, o);
+  const dates = (occs) => occs.map((o) => o.date);
+  test('recurrence: weekly Mon+Thu across a Saturday week_start boundary', () => {
+    const r = rule({ by_weekday: (1 << 1) | (1 << 4) });
+    const a = D.startOfWeek('2026-12-01', 6), b = D.addDays(a, 13); // Sat 28 Nov .. Fri 11 Dec
+    eq(dates(TB.recurrence.expand([r], [], a, b)), ['2026-11-30', '2026-12-03', '2026-12-07', '2026-12-10']);
+  });
+  test('recurrence: daily and weekdays', () => {
+    eq(TB.recurrence.expand([rule({ freq: 'daily' })], [], '2026-12-04', '2026-12-07').length, 4);
+    eq(dates(TB.recurrence.expand([rule({ freq: 'weekdays' })], [], '2026-12-04', '2026-12-08')), ['2026-12-04', '2026-12-07', '2026-12-08']);
+  });
+  test('recurrence: dtstart and until cut the range (inclusive)', () => {
+    const r = rule({ freq: 'daily', dtstart: '2026-12-03', until: '2026-12-05' });
+    eq(dates(TB.recurrence.expand([r], [], '2026-12-01', '2026-12-10')), ['2026-12-03', '2026-12-04', '2026-12-05']);
+  });
+  test('recurrence: override moved to another day replaces the original occurrence', () => {
+    const r = rule({ by_weekday: 1 << 1 });
+    const override = { id: 9, rule_id: 1, rule_date: '2026-12-07', date: '2026-12-08', start_min: 600, end_min: 660, status: 'planned' };
+    const occ = TB.recurrence.expand([r], [override], '2026-11-30', '2026-12-13');
+    eq(dates(occ), ['2026-11-30']); // Mon 7th suppressed; the override row itself is shown via blocks on the 8th
+    const shown = occ.concat([TB.recurrence.fromBlock(Object.assign({ title: 'R', category_id: null, task_id: null, notes: '' }, override))]);
+    eq(dates(shown), ['2026-11-30', '2026-12-08']);
+  });
+  test('recurrence: tombstone suppresses one occurrence only', () => {
+    const r = rule({ freq: 'daily' });
+    const tomb = { id: 3, rule_id: 1, rule_date: '2026-12-02', date: '2026-12-02', status: 'cancelled' };
+    eq(dates(TB.recurrence.expand([r], [tomb], '2026-12-01', '2026-12-03')), ['2026-12-01', '2026-12-03']);
+  });
+  test('recurrence: occurrences carry keys and rule_date', () => {
+    const o = TB.recurrence.expand([rule({ freq: 'daily', id: 7 })], [], '2026-12-01', '2026-12-01')[0];
+    eq([o.key, o.rule_id, o.rule_date, o.virtual, o.status], ['r7:2026-12-01', 7, '2026-12-01', true, 'planned']);
+  });
+
+  // ---------- quick-add ----------
+  const cats = [
+    { id: 1, name: 'Internship/SOC', slug: 'soc' }, { id: 2, name: 'Algorithm Design', slug: 'algo' },
+    { id: 3, name: 'Operating Systems', slug: 'os' }, { id: 4, name: 'Graph Theory', slug: 'graph' },
+    { id: 5, name: 'Bioinformatics', slug: 'bio' }, { id: 6, name: 'RL Research', slug: 'rl' },
+    { id: 7, name: 'Personal', slug: 'personal' }, { id: 8, name: 'Other', slug: 'other' },
+  ];
+  const ctx = { today: '2026-12-01', anchor: '2026-12-01', categories: cats, defaultBlockMin: 60, slotMin: 15 };
+  const P = (s, c) => TB.quickadd.parse(s, Object.assign({}, ctx, c));
+  const pick = (r, keys) => keys.map((k) => r[k]);
+  test('quickadd: "OS study 14:00-16:00 #os" → block today 14:00–16:00 OS', () => {
+    const r = P('OS study 14:00-16:00 #os');
+    eq(pick(r, ['ok', 'kind', 'title', 'date', 'start_min', 'end_min', 'category_id']), [true, 'block', 'OS study', '2026-12-01', 840, 960, 3]);
+  });
+  test('quickadd: "Read PPO paper @tom 9am ~90m #rl" → block tomorrow 09:00–10:30', () => {
+    const r = P('Read PPO paper @tom 9am ~90m #rl');
+    eq(pick(r, ['kind', 'title', 'date', 'start_min', 'end_min', 'category_id']), ['block', 'Read PPO paper', '2026-12-02', 540, 630, 6]);
+  });
+  test('quickadd: "SOC shift @mon 9-13 #soc *weekly" → weekly rule Mondays 09:00–13:00', () => {
+    const r = P('SOC shift @mon 9-13 #soc *weekly');
+    eq(pick(r, ['kind', 'title', 'date', 'start_min', 'end_min', 'category_id', 'freq', 'by_weekday']), ['rule', 'SOC shift', '2026-12-07', 540, 780, 1, 'weekly', 2]);
+  });
+  test('quickadd: "Write lab report ~2h #os" → inbox task, estimate 120', () => {
+    const r = P('Write lab report ~2h #os');
+    eq(pick(r, ['kind', 'title', 'estimate_min', 'category_id', 'due_date']), ['task', 'Write lab report', 120, 3, null]);
+  });
+  test('quickadd: "Read chapter 3 #graph" → inbox task (3 is not a time)', () => {
+    const r = P('Read chapter 3 #graph');
+    eq(pick(r, ['kind', 'title', 'category_id']), ['task', 'Read chapter 3', 4]);
+  });
+  test('quickadd: time formats and ranges', () => {
+    eq(pick(P('a 9:30pm'), ['start_min', 'end_min']), [1290, 1350]);
+    eq(pick(P('a 9am-11am'), ['start_min', 'end_min']), [540, 660]);
+    eq(pick(P('a 2-4pm'), ['start_min', 'end_min']), [840, 960]);
+    eq(pick(P('a 11am-1'), ['start_min', 'end_min']), [660, 780]);
+    eq(pick(P('a 9 to 11'), ['start_min', 'end_min']), [540, 660]);
+    eq(pick(P('a 14:00 – 15:30'), ['start_min', 'end_min']), [840, 930]);
+    eq(pick(P('a 22-24'), ['start_min', 'end_min']), [1320, 1440]);
+    eq(pick(P('a 12am-1am'), ['start_min', 'end_min']), [0, 60]);
+    eq(pick(P('a 12pm'), ['start_min']), [720]);
+  });
+  test('quickadd: dates', () => {
+    eq(P('a 9am @today').date, '2026-12-01');
+    eq(P('a 9am @tue').date, '2026-12-01'); // today counts
+    eq(P('a 9am @monday').date, '2026-12-07');
+    eq(P('a 9am @2027-01-05').date, '2027-01-05');
+    eq(P('a 9am @24/12').date, '2026-12-24');
+    eq(P('a 9am', { anchor: '2026-12-10' }).date, '2026-12-10'); // defaults to view anchor
+  });
+  test('quickadd: durations', () => {
+    eq(P('a ~1.5h').estimate_min, 90);
+    eq(P('a ~1h30m').estimate_min, 90);
+    eq(P('a ~45m').estimate_min, 45);
+    eq(P('a 9am').end_min, 600); // default_block_min
+  });
+  test('quickadd: category prefix and ambiguity', () => {
+    eq(P('a #oper').category_id, 3);    // name prefix
+    eq(P('a #al').category_id, 2);      // slug prefix
+    ok(/Ambiguous/.test(P('a #o').error)); // os, other, operating…
+    ok(/Unknown category/.test(P('a #zzz').error));
+  });
+  test('quickadd: errors are results, never exceptions', () => {
+    ok(/End must be after start/.test(P('a 16-14').error));
+    ok(/needs a time/.test(P('a *daily').error));
+    ok(/Title is empty/.test(P('9am #os').error));
+    ok(/Title is empty/.test(P('').error));
+    ok(/Unknown date/.test(P('a @someday').error));
+    ok(/Bad duration/.test(P('a ~soon').error));
+    ok(/past midnight/.test(P('a 23:30 ~2h').error));
+    ok(/Only one/.test(P('a 9am 10am').error));
+    for (const s of ['@', '#', '~', '*', '-', '9-', '25:00', '13pm x', '9:75 x', '  ', '@@', '#os #os']) {
+      const r = P(s); ok(r && typeof r.ok === 'boolean', 'no result for ' + j(s));
+    }
+  });
+  test('quickadd: off-grid time warns and snaps', () => {
+    const r = P('a 9:07-10:00');
+    ok(r.ok && r.warnings.length === 1); eq(pick(r, ['start_min', 'end_min']), [540, 600]);
+    eq(P('a 9:30', { slotMin: 30 }).warnings, []);
+    ok(P('a 9:15', { slotMin: 30 }).warnings.length === 1);
+  });
+  test('quickadd: repeat kinds', () => {
+    eq(pick(P('Gym 7am *daily'), ['kind', 'freq', 'by_weekday']), ['rule', 'daily', 0]);
+    eq(pick(P('Class 9-11 *weekdays'), ['kind', 'freq']), ['rule', 'weekdays']);
+    eq(P('Task @fri').due_date, '2026-12-04');
+  });
+
+  // ---------- stats ----------
+  const occ = (cat, s, e, status) => ({ category_id: cat, start_min: s, end_min: e, status: status || 'planned' });
+  const scats = [{ id: 1, name: 'A', color: '#000000' }, { id: 2, name: 'B', color: '#ffffff' }];
+  test('stats: planned/done/skipped/rate per category, uncategorized row', () => {
+    const s = TB.stats.weekStats([occ(1, 0, 60, 'done'), occ(1, 60, 120), occ(1, 120, 150, 'skipped'), occ(null, 0, 30, 'done'), occ(2, 0, 10, 'cancelled')], scats);
+    eq(s.rows.map((r) => [r.name, r.planned, r.done, r.skipped]), [['A', 150, 60, 30], ['Uncategorized', 30, 30, 0]]);
+    eq(s.rows[0].rate, 0.4); eq(s.total.planned, 180); eq(s.total.done, 90);
+  });
+  test('stats: invariant 0 ≤ done + skipped ≤ planned and 0 ≤ rate ≤ 1 (random weeks)', () => {
+    const statuses = ['planned', 'done', 'skipped', 'cancelled'];
+    let seed = 42; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    for (let k = 0; k < 200; k++) {
+      const list = [];
+      for (let i = 0; i < 30; i++) { const s = rnd(1400); list.push(occ([1, 2, null][rnd(3)], s, s + 1 + rnd(1440 - s - 1), statuses[rnd(4)])); }
+      const st = TB.stats.weekStats(list, scats);
+      for (const r of st.rows.concat([st.total])) {
+        ok(r.planned >= 0 && r.done + r.skipped <= r.planned && r.done >= 0, 'bad row ' + j(r));
+        ok(r.rate === null || (r.rate >= 0 && r.rate <= 1), 'bad rate ' + r.rate);
+      }
+    }
+  });
+  test('stats: free time = visible minutes − |union|, clipped to visible hours', () => {
+    // visible 07:00–24:00 = 1020 min. Blocks: 06:00–08:00 (60 visible), 09:00–10:00 + 09:30–11:00 (union 120)
+    eq(TB.stats.freeMinutes([occ(1, 360, 480), occ(1, 540, 600), occ(1, 570, 660)], 7, 24), 1020 - 180);
+    eq(TB.stats.freeMinutes([], 7, 24), 1020);
+    eq(TB.stats.unionMinutes([occ(1, 0, 60), occ(1, 60, 120)], 0, 1440), 120);
+  });
+  test('stats: hasOverlap ignores touching blocks', () => {
+    ok(!TB.stats.hasOverlap([occ(1, 0, 60), occ(1, 60, 120)]));
+    ok(TB.stats.hasOverlap([occ(1, 0, 61), occ(1, 60, 120)]));
+  });
+  test('stats: dayByCategory sorted by minutes', () => {
+    eq(TB.stats.dayByCategory([occ(1, 0, 30), occ(2, 0, 90), occ(1, 30, 60)]), [{ category_id: 2, minutes: 90 }, { category_id: 1, minutes: 60 }]);
+  });
+
+  document.getElementById('summary').textContent = (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed';
+  document.getElementById('summary').className = fail ? 'fail' : 'pass';
+  document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + (pass + fail);
+  window.TESTS_DONE = { pass, fail };
+});
+</script>
+</body>
+</html>
