@@ -37,6 +37,8 @@
 <script defer src="js/ui/inbox.js"></script>
 <script defer src="js/ui/month.js"></script>
 <script defer src="js/ui/settings.js"></script>
+<script defer src="js/ui/shortcuts.js"></script>
+<script defer src="js/ui/quickadd-bar.js"></script>
 <script defer src="js/app.js"></script>
 </head>
 <body>
@@ -50,6 +52,7 @@
     </div>
     <h1 class="period-title" id="period-title" aria-live="polite"></h1>
     <div class="topbar-spacer"></div>
+    <div class="quickadd" id="quickadd"></div>
     <div class="seg" role="group" aria-label="View" id="view-switch">
       <button type="button" data-view="day" title="Day view (d)">Day</button>
       <button type="button" data-view="week" title="Week view (w)">Week</button>
@@ -59,6 +62,7 @@
       <span class="pill" id="save-pill" role="status" data-state="saved">Saved</span>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-categories" aria-label="Categories" title="Categories"></button>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-settings" aria-label="Settings" title="Settings (,)"></button>
+      <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-help" aria-label="Keyboard shortcuts" title="Shortcuts (?)"></button>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-inbox" aria-label="Inbox" title="Inbox (i)"></button>
     </div>
   </header>
