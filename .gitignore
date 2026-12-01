@@ -1,0 +1,6 @@
+*.sqlite
+*.sqlite-journal
+*.wasm
+.DS_Store
+Thumbs.db
+graphify-out/
