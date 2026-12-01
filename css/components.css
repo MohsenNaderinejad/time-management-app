@@ -275,7 +275,7 @@ kbd, .kbd {
 /* ---------- Categories manager ---------- */
 .cat-list { display: flex; flex-direction: column; gap: var(--space-1); }
 .cat-row {
-  display: grid; grid-template-columns: auto 44px minmax(0, 1fr) 96px auto; gap: var(--space-2); align-items: center;
+  display: grid; grid-template-columns: auto 44px minmax(0, 1fr) auto auto; gap: var(--space-2); align-items: center;
   padding: var(--space-1) var(--space-1);
   border-radius: var(--radius-md);
 }
@@ -284,8 +284,10 @@ kbd, .kbd {
 .cat-row .reorder { display: flex; flex-direction: column; }
 .cat-row .reorder .btn { height: 16px; width: 22px; }
 .cat-row .btns { display: flex; gap: 2px; }
-.cat-preview { display: flex; gap: var(--space-2); }
+.cat-preview { display: flex; align-items: center; gap: var(--space-2); width: 150px; }
+.cat-preview code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-preview span {
+  flex: none;
   width: 18px; height: 18px; border-radius: 4px;
   border-left: 3px solid var(--cat);
 }

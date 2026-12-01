@@ -135,9 +135,10 @@
       return { blocks: [row] };
     });
   }
+  const taskHasBlocks = (taskId) => !!S.get('SELECT 1 AS x FROM blocks WHERE task_id = ? LIMIT 1', [taskId]);
   function reopenTaskIfUnscheduled(taskId) {
     if (!taskId) return;
-    if (!S.get('SELECT 1 AS x FROM blocks WHERE task_id = ? LIMIT 1', [taskId]))
+    if (!taskHasBlocks(taskId))
       S.run("UPDATE tasks SET status = 'open', updated_at = ? WHERE id = ? AND status = 'scheduled'", [now(), taskId]);
   }
 
@@ -245,7 +246,7 @@
   TB.repo = {
     tx, getSettings, setSettings,
     listCategories, createCategory, updateCategory, moveCategory, categoryUsage, deleteCategory,
-    listTasks, getTask, createTask, updateTask, deleteTask,
+    listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, createRule, saveOccurrence, deleteOccurrence, restore,
     rotateWeekdays,

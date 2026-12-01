@@ -1,0 +1,171 @@
+// Inbox sidebar: unscheduled tasks. Drag a task onto the grid (drag.js) or press "Schedule".
+(function () {
+  'use strict';
+  const { h, icon, modal } = TB.dom;
+  const D = TB.dates;
+  const R = TB.repo;
+  const st = TB.state;
+  let root = null;
+  let showDone = false;
+  // Draft of the add form survives re-renders.
+  const draft = { title: '', category: '', estimate: '', due: '' };
+
+  function categorySelect(id, value, label) {
+    return h('select', { class: 'select', id, 'aria-label': label },
+      h('option', { value: '' }, 'No category'),
+      st.activeCategories().map((c) => h('option', { value: String(c.id), selected: String(c.id) === String(value) }, c.name)));
+  }
+
+  function parseEstimate(v) {
+    v = String(v || '').trim();
+    if (!v) return null;
+    const n = Math.round(+v);
+    return n > 0 ? n : NaN;
+  }
+
+  function taskEl(t) {
+    const c = st.cat(t.category_id);
+    const today = D.today();
+    const overdue = t.due_date && t.due_date < today && t.status !== 'done';
+    const done = t.status === 'done';
+    return h('li', {
+      class: 'task' + (done ? ' is-done' : ''),
+      'data-task-id': done ? null : String(t.id),
+      style: { '--cat': c ? c.color : null },
+      title: done ? t.title : 'Drag onto the calendar to schedule',
+    },
+    h('input', {
+      type: 'checkbox', checked: done, 'aria-label': (done ? 'Reopen ' : 'Mark done: ') + t.title, style: { marginTop: '2px' },
+      onchange: (e) => R.updateTask(t.id, { status: e.target.checked ? 'done' : (R.taskHasBlocks(t.id) ? 'scheduled' : 'open') }),
+    }),
+    h('div', { class: 'task-main', ondblclick: () => edit(t) },
+      h('div', { class: 'task-title' }, t.title),
+      h('div', { class: 'task-meta' },
+        c ? h('span', null, c.name) : null,
+        t.estimate_min ? h('span', { class: 'num' }, '~' + D.fmtDuration(t.estimate_min)) : null,
+        t.due_date ? h('span', { class: overdue ? 'overdue' : '' }, (overdue ? 'Overdue · ' : 'Due ') + D.label(t.due_date)) : null,
+        t.status === 'scheduled' ? h('span', { class: 'chip', style: { height: '18px' } }, 'Scheduled') : null)),
+    h('div', { class: 'task-actions' },
+      done ? null : h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Schedule ' + t.title, title: 'Schedule (keyboard alternative to dragging)', onclick: () => schedule(t) }, icon('calendar')),
+      h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Edit ' + t.title, title: 'Edit', onclick: () => edit(t) }, icon('edit')),
+      h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm btn-danger', 'aria-label': 'Delete ' + t.title, title: 'Delete', onclick: () => del(t) }, icon('trash'))));
+  }
+
+  // Prefill a block at the next free-looking slot: now (rounded up) if the anchor is today, else 09:00.
+  function schedule(t) {
+    const s = st.settings;
+    const dur = t.estimate_min || s.default_block_min;
+    const date = st.view === 'month' ? D.today() : st.anchor;
+    let start = date === D.today() ? Math.ceil(D.nowMin() / s.slot_min) * s.slot_min : 9 * 60;
+    start = Math.min(Math.max(start, s.day_start_hour * 60), 1440 - dur);
+    TB.blocks.openNew({ date, start_min: start, end_min: Math.min(start + dur, 1440), title: t.title, category_id: t.category_id, notes: t.notes, task_id: t.id });
+  }
+
+  function del(t) {
+    try {
+      const payload = R.deleteTask(t.id);
+      TB.toast.offerUndo('Deleted task "' + t.title + '"', () => R.restore(payload));
+    } catch (e) { TB.app.fail(e); }
+  }
+
+  function edit(t) {
+    const title = h('input', { class: 'input', id: 'te-title', value: t.title, autofocus: true });
+    const cat = categorySelect('te-cat', t.category_id, 'Category');
+    const est = h('input', { class: 'input', id: 'te-est', type: 'number', min: '1', value: t.estimate_min || '' });
+    const due = h('input', { class: 'input', id: 'te-due', type: 'date', value: t.due_date || '' });
+    const notes = h('textarea', { class: 'textarea', id: 'te-notes' }, t.notes);
+    const err = h('p', { class: 'field-error', role: 'alert' });
+    return modal({
+      title: 'Edit task',
+      build(dlg) {
+        const form = h('form', { class: 'dlg-body stack', id: 'te-form' },
+          h('div', { class: 'field' }, h('label', { for: 'te-title' }, 'Title'), title),
+          h('div', { class: 'row' },
+            h('div', { class: 'field' }, h('label', { for: 'te-cat' }, 'Category'), cat),
+            h('div', { class: 'field' }, h('label', { for: 'te-est' }, 'Estimate (min)'), est),
+            h('div', { class: 'field' }, h('label', { for: 'te-due' }, 'Due'), due)),
+          h('div', { class: 'field' }, h('label', { for: 'te-notes' }, 'Notes'), notes),
+          err);
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const e2 = parseEstimate(est.value);
+          if (!title.value.trim()) { err.textContent = 'Title is required.'; return; }
+          if (Number.isNaN(e2)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
+          try {
+            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value });
+            dlg.close('ok');
+          } catch (ex) { err.textContent = ex.message; }
+        });
+        dlg.append(form, h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
+          h('button', { type: 'submit', class: 'btn btn-primary', form: 'te-form' }, 'Save')));
+      },
+    });
+  }
+
+  function render() {
+    if (!root) return;
+    const focusedId = document.activeElement && root.contains(document.activeElement) ? document.activeElement.id : null;
+    const tasks = R.listTasks();
+    const open = tasks.filter((t) => t.status !== 'done');
+    const done = tasks.filter((t) => t.status === 'done');
+
+    const title = h('input', { class: 'input', id: 'inbox-title', placeholder: 'Add a task…', value: draft.title, autocomplete: 'off', maxlength: '200', oninput: (e) => { draft.title = e.target.value; } });
+    const cat = categorySelect('inbox-cat', draft.category, 'Category');
+    cat.addEventListener('change', () => { draft.category = cat.value; });
+    const est = h('input', { class: 'input', id: 'inbox-est', type: 'number', min: '1', placeholder: 'min', value: draft.estimate, 'aria-label': 'Estimate in minutes', oninput: (e) => { draft.estimate = e.target.value; } });
+    const due = h('input', { class: 'input', id: 'inbox-due', type: 'date', value: draft.due, 'aria-label': 'Due date', oninput: (e) => { draft.due = e.target.value; } });
+    const err = h('p', { class: 'field-error', role: 'alert' });
+    const form = h('form', { class: 'inbox-form' },
+      h('label', { class: 'sr-only', for: 'inbox-title' }, 'New task title'),
+      h('div', { class: 'row' }, title, h('button', { type: 'submit', class: 'btn btn-primary btn-icon', 'aria-label': 'Add task' }, icon('plus'))),
+      h('div', { class: 'row' }, cat),
+      h('div', { class: 'row' }, est, due),
+      err);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const t = draft.title.trim();
+      const estimate = parseEstimate(draft.estimate);
+      if (!t) { title.focus(); return; }
+      if (Number.isNaN(estimate)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
+      try {
+        Object.assign(draft, { title: '', estimate: '', due: '' });
+        R.createTask({ title: t, category_id: draft.category ? +draft.category : null, estimate_min: estimate, due_date: draft.due || null });
+        requestAnimationFrame(() => { const el = document.getElementById('inbox-title'); if (el) el.focus(); });
+      } catch (ex) { err.textContent = ex.message; }
+    });
+
+    root.replaceChildren(
+      h('div', { class: 'sidebar-head' },
+        h('h2', null, 'Inbox ', h('span', { class: 'faint num' }, String(open.length))),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Hide inbox', title: 'Hide inbox (i)', onclick: toggle }, icon('x'))),
+      h('div', { class: 'sidebar-body' },
+        form,
+        open.length ? h('ul', null, open.map(taskEl)) : h('p', { class: 'empty' }, 'Nothing here. Add a task, or type one in quick-add with no time.'),
+        done.length ? h('div', { class: 'inbox-section-title' },
+          h('span', null, 'Done · ' + done.length),
+          h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-expanded': String(showDone), onclick: () => { showDone = !showDone; render(); } }, showDone ? 'Hide' : 'Show')) : null,
+        showDone && done.length ? h('ul', null, done.map(taskEl)) : null));
+    if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
+  }
+
+  function toggle() {
+    const app = document.getElementById('app');
+    const open = app.dataset.sidebar !== 'open';
+    app.dataset.sidebar = open ? 'open' : 'closed';
+    const b = document.getElementById('btn-inbox');
+    if (b) b.setAttribute('aria-pressed', String(open));
+    if (open) { const el = document.getElementById('inbox-title'); if (el) el.focus(); }
+    else if (root.contains(document.activeElement) && b) b.focus();
+  }
+
+  TB.bus.on('app:mounted', () => {
+    root = document.getElementById('inbox');
+    const b = document.getElementById('btn-inbox');
+    if (b) { b.append(icon('inbox')); b.addEventListener('click', toggle); b.setAttribute('aria-pressed', 'true'); }
+    render();
+  });
+  for (const evt of ['data:changed', 'db:replaced']) TB.bus.on(evt, () => requestAnimationFrame(render));
+
+  TB.inbox = { render, toggle, focusAdd: () => { if (document.getElementById('app').dataset.sidebar !== 'open') toggle(); else document.getElementById('inbox-title').focus(); } };
+})();
