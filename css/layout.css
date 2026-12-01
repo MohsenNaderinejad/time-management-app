@@ -1,0 +1,106 @@
+/* App shell: topbar, main, sidebar, onboarding. */
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-w);
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+  grid-template-areas: "top top" "main side";
+  height: 100vh;
+}
+.app[data-sidebar="closed"] { grid-template-columns: minmax(0, 1fr) 0; }
+.app[data-sidebar="closed"] .sidebar { visibility: hidden; }
+
+/* ---------- Topbar ---------- */
+.topbar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.brand {
+  display: flex; align-items: center; gap: var(--space-2);
+  font-weight: 600; font-size: var(--fs-14);
+  flex: none;
+}
+.brand img { width: 22px; height: 22px; }
+.topbar-nav { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.period-title {
+  font-size: var(--fs-16); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.topbar-spacer { flex: 1 1 0; min-width: var(--space-2); }
+.topbar-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+
+/* ---------- Main ---------- */
+.main {
+  grid-area: main;
+  min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--surface);
+}
+
+/* ---------- Sidebar (inbox) ---------- */
+.sidebar {
+  grid-area: side;
+  min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+  width: var(--sidebar-w);
+}
+.sidebar-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-body { flex: 1; overflow: auto; padding: var(--space-3) var(--space-3) var(--space-6); }
+
+/* ---------- Onboarding ---------- */
+.onboarding {
+  position: fixed; inset: 0;
+  display: grid; place-items: center;
+  background: var(--bg);
+  padding: var(--space-6);
+  z-index: 50;
+  overflow: auto;
+}
+.onboarding-card {
+  width: min(440px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-8) var(--space-6) var(--space-6);
+  display: flex; flex-direction: column; gap: var(--space-4);
+}
+.onboarding-card .logo { width: 44px; height: 44px; }
+.onboarding-card h1 { margin-top: var(--space-2); }
+.onboarding-actions { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.onboarding-actions .btn { justify-content: flex-start; height: 40px; }
+.onboarding-msg {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--text);
+  border-left: 3px solid var(--danger);
+  font-size: var(--fs-13);
+}
+.onboarding-foot { font-size: var(--fs-12); color: var(--text-muted); }
+
+/* Narrow windows: hide less important topbar parts first */
+@media (max-width: 1100px) {
+  .brand span { display: none; }
+}
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr) 0; }
+  .app[data-sidebar="open"] .sidebar {
+    position: fixed; right: 0; top: var(--topbar-h); bottom: 0; z-index: 20;
+    box-shadow: var(--shadow-2);
+  }
+}

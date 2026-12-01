@@ -1,0 +1,190 @@
+/* Timebox design tokens. Three layers: primitive → semantic → component.
+   Components reference semantic or component tokens only, never primitives or raw hex.
+   Theme: <html data-theme="light|dark|system">. "system" follows prefers-color-scheme.
+   Source of the values: docs/design/style-decision.md */
+
+/* ---------- 1. Primitives (raw values, theme independent) ---------- */
+:root {
+  --slate-50: #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-900: #0f172a;
+  --gray-200: #e5e7eb;
+  --gray-400: #9ca3af;
+  --gray-700: #374151;
+  --gray-800: #1f2937;
+  --gray-900: #111827;
+  --gray-950: #0b1120;
+  --white: #ffffff;
+
+  --blue-400: #60a5fa;
+  --blue-600: #2563eb;
+  --blue-700: #1d4ed8;
+  --red-400: #f87171;
+  --red-500: #e5484d;
+  --red-600: #dc2626;
+  --green-400: #4ade80;
+  --green-700: #15803d;
+  --amber-400: #fbbf24;
+  --amber-700: #b45309;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
+
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --dur-fast: 100ms;
+  --dur-base: 150ms;
+}
+
+/* ---------- 2. Semantic (light is the default) ---------- */
+:root {
+  color-scheme: light;
+  --bg: var(--slate-50);
+  --surface: var(--white);
+  --surface-2: var(--slate-100);
+  --surface-3: var(--slate-200);
+  --text: var(--slate-900);
+  --text-muted: var(--slate-600);
+  --text-faint: var(--slate-500);
+  --border: var(--slate-200);
+  --border-strong: var(--slate-300);
+  --accent: var(--blue-600);
+  --accent-hover: var(--blue-700);
+  --on-accent: var(--white);
+  --accent-soft: color-mix(in srgb, var(--blue-600) 9%, var(--white));
+  --danger: var(--red-600);
+  --on-danger: var(--white);
+  --success: var(--green-700);
+  --warning: var(--amber-700);
+  --now: var(--red-500);
+  --focus-ring: var(--blue-600);
+  --scrim: rgb(15 23 42 / .35);
+  --shadow-1: 0 1px 2px rgb(15 23 42 / .06), 0 4px 12px rgb(15 23 42 / .08);
+  --shadow-2: 0 2px 6px rgb(15 23 42 / .08), 0 16px 40px rgb(15 23 42 / .16);
+  --tint: 16%;            /* category color share in block backgrounds */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--gray-950);
+  --surface: var(--gray-900);
+  --surface-2: var(--gray-800);
+  --surface-3: var(--gray-700);
+  --text: var(--gray-200);
+  --text-muted: var(--gray-400);
+  --text-faint: var(--slate-400);
+  --border: var(--gray-800);
+  --border-strong: var(--gray-700);
+  --accent: var(--blue-400);
+  --accent-hover: #93c5fd;
+  --on-accent: var(--gray-950);
+  --accent-soft: color-mix(in srgb, var(--blue-400) 12%, var(--gray-900));
+  --danger: var(--red-400);
+  --on-danger: var(--gray-950);
+  --success: var(--green-400);
+  --warning: var(--amber-400);
+  --now: var(--red-400);
+  --focus-ring: var(--blue-400);
+  --scrim: rgb(0 0 0 / .55);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 4px 12px rgb(0 0 0 / .35);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / .45), 0 16px 40px rgb(0 0 0 / .5);
+  --tint: 24%;
+}
+
+/* "system" (and no attribute yet) follows the OS. Same values as [data-theme="dark"]. */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"], :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: var(--gray-950);
+    --surface: var(--gray-900);
+    --surface-2: var(--gray-800);
+    --surface-3: var(--gray-700);
+    --text: var(--gray-200);
+    --text-muted: var(--gray-400);
+    --text-faint: var(--slate-400);
+    --border: var(--gray-800);
+    --border-strong: var(--gray-700);
+    --accent: var(--blue-400);
+    --accent-hover: #93c5fd;
+    --on-accent: var(--gray-950);
+    --accent-soft: color-mix(in srgb, var(--blue-400) 12%, var(--gray-900));
+    --danger: var(--red-400);
+    --on-danger: var(--gray-950);
+    --success: var(--green-400);
+    --warning: var(--amber-400);
+    --now: var(--red-400);
+    --focus-ring: var(--blue-400);
+    --scrim: rgb(0 0 0 / .55);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 4px 12px rgb(0 0 0 / .35);
+    --shadow-2: 0 2px 6px rgb(0 0 0 / .45), 0 16px 40px rgb(0 0 0 / .5);
+    --tint: 24%;
+  }
+}
+
+/* ---------- 3. Component ---------- */
+:root {
+  --topbar-h: 52px;
+  --sidebar-w: 288px;
+  --gutter-w: 56px;             /* hour labels column */
+  --day-head-h: 44px;
+  --slot-h: 20px;               /* height of one 15 min slot; JS reads this as pxPerMin = slot-h / 15 */
+
+  --control-h: 32px;
+  --control-h-sm: 28px;
+  --control-radius: var(--radius-md);
+  --control-bg: var(--surface);
+  --control-border: var(--border-strong);
+
+  --btn-primary-bg: var(--accent);
+  --btn-primary-bg-hover: var(--accent-hover);
+  --btn-primary-fg: var(--on-accent);
+  --btn-ghost-bg-hover: var(--surface-2);
+
+  --block-radius: var(--radius-sm);
+  --block-border-w: 3px;
+  --block-pad: 3px 6px;
+  --block-selected: var(--accent);
+  --block-overlap: var(--warning);
+
+  --grid-line: var(--border);
+  --grid-hour-line: var(--border-strong);
+  --today-bg: var(--accent-soft);
+
+  --dialog-w: 480px;
+  --dialog-radius: var(--radius-lg);
+  --dialog-shadow: var(--shadow-2);
+  --menu-shadow: var(--shadow-1);
+  --toast-shadow: var(--shadow-1);
+
+  --chip-radius: var(--radius-pill);
+  --transition: var(--dur-base) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-base: 0ms; }
+}
