@@ -1,0 +1,112 @@
+// Settings panel: every settings key, theme, data file actions (export/import/save as/snapshots).
+(function () {
+  'use strict';
+  const { h, icon, modal } = TB.dom;
+  const D = TB.dates;
+  const st = TB.state;
+
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  function select(id, value, options) {
+    return h('select', { class: 'select', id }, options.map(([v, label]) => h('option', { value: String(v), selected: String(v) === String(value) }, label)));
+  }
+  function num(id, value, min, max, step) {
+    return h('input', { class: 'input', id, type: 'number', min: String(min), max: String(max), step: String(step || 1), value: String(value) });
+  }
+  const field = (id, label, control, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), control, hint ? h('span', { class: 'field-hint' }, hint) : null);
+
+  // Returns an error message or '' for a candidate settings object.
+  function validate(s) {
+    const int = (v) => Number.isInteger(v);
+    if (!int(s.day_start_hour) || s.day_start_hour < 0 || s.day_start_hour > 23) return 'Day start must be 0–23.';
+    if (!int(s.day_end_hour) || s.day_end_hour <= s.day_start_hour || s.day_end_hour > 24) return 'Day end must be after day start and at most 24.';
+    if (![15, 30].includes(s.slot_min)) return 'Slot must be 15 or 30 minutes.';
+    if (!int(s.week_start) || s.week_start < 0 || s.week_start > 6) return 'Week start must be a weekday.';
+    if (!['light', 'dark', 'system'].includes(s.theme)) return 'Unknown theme.';
+    if (!int(s.default_block_min) || s.default_block_min < 15 || s.default_block_min > 240 || s.default_block_min % s.slot_min) return 'Default block length must be 15–240 and a multiple of the slot (' + s.slot_min + ' min).';
+    if (!int(s.pomodoro_work_min) || s.pomodoro_work_min < 5 || s.pomodoro_work_min > 90) return 'Focus length must be 5–90 minutes.';
+    if (!int(s.pomodoro_break_min) || s.pomodoro_break_min < 1 || s.pomodoro_break_min > 30) return 'Break length must be 1–30 minutes.';
+    return '';
+  }
+
+  function open() {
+    const s = st.settings;
+    const c = {
+      theme: select('set-theme', s.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
+      day_start_hour: select('set-start', s.day_start_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
+      day_end_hour: select('set-end', s.day_end_hour, range(1, 24).map((x) => [x, D.fmtMin(x * 60)])),
+      slot_min: select('set-slot', s.slot_min, [[15, '15 minutes'], [30, '30 minutes']]),
+      week_start: select('set-week', s.week_start, [1, 2, 3, 4, 5, 6, 0].map((x) => [x, D.DOW_LONG[x]])),
+      default_block_min: num('set-default', s.default_block_min, 15, 240, 15),
+      pomodoro_work_min: num('set-work', s.pomodoro_work_min, 5, 90),
+      pomodoro_break_min: num('set-break', s.pomodoro_break_min, 1, 30),
+    };
+    // Theme previews immediately; Cancel puts it back.
+    c.theme.addEventListener('change', () => { document.documentElement.dataset.theme = c.theme.value; });
+    const err = h('p', { class: 'field-error', role: 'alert' });
+    const importInput = h('input', { type: 'file', accept: '.sqlite,.db', hidden: true });
+    const snapList = h('ul', { class: 'snap-list' }, h('li', { class: 'muted' }, 'Loading…'));
+
+    return modal({
+      title: 'Settings',
+      wide: true,
+      build(dlg) {
+        const form = h('form', { class: 'dlg-body', id: 'set-form', novalidate: true },
+          h('div', { class: 'settings-grid' },
+            field('set-theme', 'Theme', c.theme),
+            field('set-week', 'Week starts on', c.week_start),
+            field('set-start', 'Day starts at', c.day_start_hour, 'First hour shown in day and week view'),
+            field('set-end', 'Day ends at', c.day_end_hour),
+            field('set-slot', 'Grid slot', c.slot_min, 'Dragging snaps to this'),
+            field('set-default', 'Default block length (min)', c.default_block_min, 'Used for quick-add times and inbox tasks without an estimate'),
+            field('set-work', 'Focus length (min)', c.pomodoro_work_min),
+            field('set-break', 'Break length (min)', c.pomodoro_break_min)),
+          err,
+          h('section', { class: 'settings-section' },
+            h('h3', null, 'Data'),
+            h('p', { class: 'field-hint', style: { marginBottom: '8px' } }, 'Database file: ', h('strong', null, TB.storage.fileName || '—'), '. It is saved automatically about a second after each change.'),
+            h('div', { class: 'btn-row' },
+              h('button', { type: 'button', class: 'btn', onclick: () => TB.storage.exportFile() }, icon('download'), 'Export .sqlite'),
+              h('button', { type: 'button', class: 'btn', onclick: () => importInput.click() }, icon('upload'), 'Import .sqlite…'),
+              h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.storage.saveAs().catch(TB.app.fail); } }, icon('file'), 'Save as…'),
+              h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.categories.open(); } }, icon('tag'), 'Categories…')),
+            importInput),
+          h('section', { class: 'settings-section' },
+            h('h3', null, 'Local snapshots'),
+            h('p', { class: 'field-hint' }, 'One copy per day is kept in this browser (last 7), taken on the first save of the day. Not synced to Drive.'),
+            snapList));
+        importInput.addEventListener('change', async () => {
+          const f = importInput.files[0];
+          if (!f) return;
+          dlg.close('');
+          try { await TB.storage.importReplace(f); } catch (e) { TB.app.fail(e); }
+        });
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const next = {};
+          for (const k in c) next[k] = k === 'theme' ? c[k].value : Number(c[k].value);
+          const problem = validate(next);
+          if (problem) { err.textContent = problem; return; }
+          try { TB.repo.setSettings(next); dlg.close('ok'); } catch (ex) { err.textContent = ex.message; }
+        });
+        dlg.addEventListener('close', () => { if (dlg.returnValue !== 'ok') document.documentElement.dataset.theme = st.settings.theme; });
+        dlg.append(form, h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
+          h('button', { type: 'submit', class: 'btn btn-primary', form: 'set-form' }, 'Save')));
+
+        TB.storage.listSnapshots().then((snaps) => {
+          snapList.replaceChildren(...(snaps.length ? snaps.map((sn) => h('li', null,
+            h('span', { class: 'num' }, D.label(sn.date, { year: true }) + ' · ' + sn.blocks + ' blocks · ' + Math.ceil(sn.size / 1024) + ' KB'),
+            h('button', { type: 'button', class: 'btn btn-sm', onclick: async () => { dlg.close(''); try { await TB.storage.restoreSnapshot(sn.date); } catch (e) { TB.app.fail(e); } } }, 'Restore…')))
+            : [h('li', { class: 'muted' }, 'No snapshots yet.')]));
+        }).catch((e) => snapList.replaceChildren(h('li', { class: 'field-error' }, 'Snapshots unavailable: ' + e.message)));
+      },
+    });
+  }
+
+  TB.bus.on('app:mounted', () => {
+    const b = document.getElementById('btn-settings');
+    if (b) { b.append(icon('settings')); b.addEventListener('click', open); }
+  });
+
+  TB.settingsPanel = { open, validate };
+})();
