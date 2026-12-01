@@ -34,11 +34,13 @@
     const pill = qs('#save-pill');
     if (!pill) return;
     pill.dataset.state = s.state;
-    pill.title = s.fileName ? 'Database file: ' + s.fileName : '';
-    if (s.state === 'saving') pill.replaceChildren('Saving…');
-    else if (s.state === 'saved') pill.replaceChildren('Saved · ' + (s.savedAt ? D.pad2(s.savedAt.getHours()) + ':' + D.pad2(s.savedAt.getMinutes()) : ''));
+    const text = s.state === 'saving' ? 'Saving…'
+      : s.state === 'saved' ? 'Saved · ' + (s.savedAt ? D.pad2(s.savedAt.getHours()) + ':' + D.pad2(s.savedAt.getMinutes()) : '')
+        : 'Unsaved (error: ' + s.error + ')';
+    pill.title = text + (s.fileName ? ' · ' + s.fileName : '');
+    if (s.state !== 'error') pill.replaceChildren(h('span', { class: 'pill-text' }, text));
     else {
-      pill.replaceChildren('Unsaved (error: ' + s.error + ') ',
+      pill.replaceChildren(h('span', { class: 'pill-text' }, text + ' '),
         s.missing
           ? h('button', { type: 'button', onclick: () => TB.storage.saveAs().catch(fail) }, 'Save as…')
           : h('button', { type: 'button', onclick: () => TB.storage.retry() }, 'Retry'));

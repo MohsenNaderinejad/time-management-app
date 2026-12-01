@@ -99,7 +99,7 @@ Dark theme uses darker, tighter shadows plus a 1 px border, since shadows read p
 - Focus: 2 px `--focus-ring` outline with 2 px offset on every interactive element (`:focus-visible`).
 - Hover: `--surface-2` background; never the only cue.
 - Selected block: 2 px accent outline.
-- Block status: **planned** = tint + left border; **done** = 55 % opacity + check icon + muted text;
+- Block status: **planned** = tint + left border; **done** = lighter tint (7 % light, 10 % dark) + faded edge + check icon + muted text (no opacity, so text keeps AA);
   **skipped** = diagonal stripes + strikethrough title; **overlap** = warning dashed right edge + `title`
   tooltip "Overlaps with: …".
 - Today: accent tint on the day header and column.

@@ -87,6 +87,7 @@
   --shadow-1: 0 1px 2px rgb(15 23 42 / .06), 0 4px 12px rgb(15 23 42 / .08);
   --shadow-2: 0 2px 6px rgb(15 23 42 / .08), 0 16px 40px rgb(15 23 42 / .16);
   --tint: 16%;            /* category color share in block backgrounds */
+  --tint-done: 7%;
 }
 
 :root[data-theme="dark"] {
@@ -114,6 +115,7 @@
   --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 4px 12px rgb(0 0 0 / .35);
   --shadow-2: 0 2px 6px rgb(0 0 0 / .45), 0 16px 40px rgb(0 0 0 / .5);
   --tint: 24%;
+  --tint-done: 10%;
 }
 
 /* "system" (and no attribute yet) follows the OS. Same values as [data-theme="dark"]. */
@@ -143,6 +145,7 @@
     --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 4px 12px rgb(0 0 0 / .35);
     --shadow-2: 0 2px 6px rgb(0 0 0 / .45), 0 16px 40px rgb(0 0 0 / .5);
     --tint: 24%;
+    --tint-done: 10%;
   }
 }
 

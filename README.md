@@ -1,0 +1,143 @@
+![Timebox](docs/design/banner.svg)
+
+# Timebox
+
+A personal timeboxing calendar: plan days, weeks and months as blocks of time, keep a task inbox, and see planned vs done per week.
+It is a plain HTML/CSS/JS page that runs offline and stores everything in one SQLite file you choose.
+
+## Open it
+
+Double-click `index.html` and open it in **Chrome or Edge** (right-click → *Open with* → Chrome if another browser is the default). No server, no install, no build step.
+
+Desktop shortcut (optional, opens it in its own window):
+
+- **Windows**: create a shortcut with the target
+  `"C:\Program Files\Google\Chrome\Application\chrome.exe" --app="file:///C:/path/to/time_management_app/index.html"`
+- **Ubuntu**: save as `~/.local/share/applications/timebox.desktop`:
+
+  ```ini
+  [Desktop Entry]
+  Type=Application
+  Name=Timebox
+  Exec=google-chrome --app=file:///home/YOU/time_management_app/index.html
+  Icon=/home/YOU/time_management_app/assets/logo.svg
+  Terminal=false
+  Categories=Office;
+  ```
+
+## First run
+
+Click **Create new database** and save `timebox.sqlite` **inside your Google Drive desktop folder**, so both laptops see the same file:
+
+- Ubuntu: e.g. `~/GoogleDrive/Timebox/timebox.sqlite` (Drive client or an `rclone mount`)
+- Windows: `G:\My Drive\Timebox\timebox.sqlite`
+
+On the other laptop choose **Open existing database** and pick the same file. **Import a copy** is a fallback for a read-only file: it loads it and then asks where to save a writable one.
+
+Later launches reopen the file automatically. Sometimes the browser asks again for permission; then it is one click on **Reconnect timebox.sqlite** (a browser security rule, not a bug).
+
+Every change is saved to the file about a second later. The pill in the top bar shows `Saved · HH:MM`, `Saving…`, or an error with **Retry**.
+
+## Sync rules (read this once)
+
+- **One laptop at a time.** Google Drive syncs whole files and cannot merge two SQLite files. Close the tab on one laptop, let Drive finish syncing, then open it on the other.
+- Before each save Timebox checks whether the file changed on disk. If it did (another laptop, Drive, or another tab), you get a choice: **Reload from disk**, **Overwrite disk**, or **Save my version as copy…**. It never overwrites silently.
+- When you come back to the tab and nothing is waiting to be saved, newer changes on disk are loaded silently ("Reloaded changes from disk").
+- If Drive creates `timebox (1).sqlite`, that is a conflict copy. Open both and keep the right one.
+- The mtime check catches most cases, but not a sync that lands while both machines were offline and both edited.
+
+## Using it
+
+- **Day / week**: drag on empty grid to create a block, drag a block to move it (across days in week view), drag its top or bottom edge to resize. Everything snaps to the slot (15 or 30 min). `Esc` cancels a drag. Double-click (or `Enter`) edits.
+- **Overlaps** are allowed and shown side by side with a dashed warning edge; hover for "Overlaps with: …".
+- **Status**: planned, done (muted with a check), skipped (striped, struck through).
+- **Inbox**: add tasks on the right (`i` toggles it), drag one onto the grid to schedule it (length = estimate or the default block length), or use its calendar button. Marking that block done offers to mark the task done too.
+- **Month**: per-day category bars sized by hours; click a day to open it.
+- **Stats** (`s`): planned vs done per category for a week, completion rate, free time per day.
+- **Recurring blocks**: choose *Repeat* in the block dialog or add `*daily`, `*weekdays`, `*weekly` in quick-add. Editing or deleting one occurrence asks **Only this** or **This and following** (the series is split, so past weeks keep their history).
+- **Focus timer** (`f`): a pomodoro on the selected block (or the one happening now). Shows `mm:ss` in the tab title, beeps between focus and break, and marks the block done when it ends (with Undo).
+- **Undo**: deleting shows "Deleted · Undo" for 8 s; `Ctrl/Cmd+Z` does the same until you make another change.
+
+### Keyboard shortcuts
+
+Ignored while typing in a field (except `Esc`). Press `?` in the app for this list.
+
+| Key | Action |
+|---|---|
+| `d` / `w` / `m` | Day / week / month view |
+| `t` | Jump to today |
+| `←` / `→` | Previous / next period (when no block is selected) |
+| `n` | Focus quick-add |
+| `i` | Toggle inbox |
+| `s` | Weekly stats |
+| `,` | Settings |
+| `f` | Start / stop focus timer |
+| `?` | Help overlay |
+| `Enter` | Edit selected block |
+| `x` | Toggle selected block done / planned |
+| `Delete` / `Backspace` | Delete selected block (undoable) |
+| `Ctrl/Cmd+Z` | Undo last delete |
+| `Alt+↑/↓` | Move selected block one slot |
+| `Alt+Shift+↑/↓` | Resize selected block's end by one slot |
+| `Alt+←/→` | Move selected block a day (week view) |
+| `Esc` | Cancel drag, close dialog, deselect |
+
+### Quick-add
+
+Type in the bar at the top (`n`). Tokens can go in any order, the rest is the title, and a live preview shows what will be created.
+
+| You type | You get |
+|---|---|
+| `OS study 14:00-16:00 #os` | block today 14:00–16:00, Operating Systems |
+| `Read PPO paper @tom 9am ~90m #rl` | block tomorrow 09:00–10:30, RL Research |
+| `SOC shift @mon 9-13 #soc *weekly` | weekly block on Mondays 09:00–13:00 |
+| `Write lab report ~2h #os` | inbox task, estimate 2 h |
+| `Read chapter 3 #graph` | inbox task (a bare `3` is not a time) |
+
+- Times: `14:00`, `9am`, `9:30pm`; ranges `14-16`, `9am-11am`, `9 to 11`
+- Dates: `@today` `@tod` `@tomorrow` `@tom` `@mon`…`@sun` (next one, today counts) `@2026-12-24` `@24/12`. Without a date, day view uses the shown day, week and month view use today.
+- `#os`: exact category slug, or a unique prefix of a slug or name
+- `~90m`, `~1.5h`, `~1h30m`: duration (for a single time) or estimate (for a task)
+- No time at all makes an inbox task; `@date` on a task sets its due date
+
+## Backups
+
+- **Export .sqlite** (Settings): downloads `timebox-YYYY-MM-DD.sqlite`.
+- **Import .sqlite** (Settings): replaces the current data after showing both files' block counts.
+- **Local snapshots**: on the first save of each day a copy is kept in this browser (last 7). Settings → *Restore…*. They live in the browser profile, not in Drive.
+- **Google Drive version history**: right-click the file in Drive → *Manage versions*.
+
+## Known limits
+
+- **Chrome / Edge only.** Firefox and Safari lack `showSaveFilePicker`; they could only use Import/Export.
+- **Single writer.** See the sync rules above.
+- The whole database is rewritten on each save. Fine for years of personal data (a few MB); not designed for attachments.
+- File permission may need one click ("Reconnect") per browser session.
+- No mobile, no notifications when the tab is closed, no multi-user.
+
+## How it is built
+
+Vanilla JS, no framework, no npm, no build. Classic `<script defer>` files (ES modules are blocked on `file://`) share one global `window.TB`, loaded in the order listed in `index.html`. SQLite is [sql.js](https://github.com/sql-js/sql.js) 1.10.3 with its WASM embedded as base64 (`vendor/`, see `vendor/VERSIONS.md`), so nothing is fetched at runtime. The file is written with the File System Access API; its handle is kept in IndexedDB.
+
+```
+js/core/    namespace, event bus, local date math, DOM helpers
+js/db/      sqlite.js (sql.js + query helpers), schema.js (migrations + seeds),
+            repo.js (all SQL), storage.js (file handle, autosave, conflicts, import/export, snapshots)
+js/domain/  pure functions: recurrence, overlap layout, quick-add parser, stats
+js/ui/      one file per feature; they talk through TB.bus events, not each other's DOM
+css/        tokens.css (primitive → semantic → component), base, layout, components, calendar
+docs/design/style-decision.md   palette, contrast numbers, type, spacing, motion
+```
+
+All times are local wall-clock minutes and dates are `YYYY-MM-DD` strings built from local getters (never `toISOString()`, which shifts days in UTC+3:30).
+
+**Tests**: open `tests/tests.html` in the browser. It covers the date math and everything in `js/domain/`.
+
+### Adding a feature
+
+1. **Schema change**: append `{ version: N, up: "ALTER TABLE …" }` to `MIGRATIONS` in `js/db/schema.js`. Never edit a shipped migration. It runs automatically, in a transaction, the next time the file is opened.
+2. **Data access**: add functions to `js/db/repo.js`. Writes go through `tx()`, which emits `data:changed`; that triggers autosave and a re-render.
+3. **UI**: add `js/ui/your-feature.js` as an IIFE attaching to `TB`, add its `<script defer>` tag before `js/app.js` in `index.html`, and listen on `TB.bus` (`data:changed`, `view:changed`, `selection:changed`, `settings:changed`, `app:mounted`). Style it with tokens from `css/tokens.css`.
+4. Pure logic goes in `js/domain/` with a test in `tests/tests.html`.
+
+To regenerate the embedded WASM after a sql.js upgrade: download `sql-wasm.js` and `sql-wasm.wasm`, then run `tools/embed-wasm.sh path/to/sql-wasm.wasm` and update `vendor/VERSIONS.md`.

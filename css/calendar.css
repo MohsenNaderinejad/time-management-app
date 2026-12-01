@@ -113,8 +113,12 @@
 .block:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; z-index: 3; }
 
 /* Status: color is never the only cue (check icon / stripes / strikethrough) */
-.block[data-status="done"] { opacity: .6; }
-.block[data-status="done"] .block-title span { color: var(--text-muted); }
+.block[data-status="done"] {
+  /* Muted without opacity, so the text keeps AA contrast */
+  background: color-mix(in srgb, var(--cat, var(--text-faint)) var(--tint-done), var(--surface));
+  border-left-color: color-mix(in srgb, var(--cat, var(--text-faint)) 45%, var(--surface));
+}
+.block[data-status="done"] .block-title span { color: var(--text-muted); text-decoration: none; }
 .block[data-status="skipped"] {
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--cat, var(--text-faint)) 22%, transparent) 6px 9px);
 }

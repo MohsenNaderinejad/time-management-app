@@ -31,7 +31,7 @@
   font-size: var(--fs-16); font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;  /* the period matters more than quick-add's placeholder */
 }
 .topbar-spacer { flex: 1 1 0; min-width: var(--space-2); }
 .topbar-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
@@ -96,6 +96,16 @@
 /* Narrow windows: hide less important topbar parts first */
 @media (max-width: 1100px) {
   .brand span { display: none; }
+}
+@media (max-width: 1000px) {
+  .pill .pill-text { display: none; }  /* dot only; full text stays in the tooltip */
+  .quickadd { min-width: 140px; }
+  .topbar { gap: var(--space-2); }
+}
+@media (max-width: 860px) {
+  .period-title { font-size: var(--fs-14); }
+  .quickadd { min-width: 96px; }
+  #btn-today { display: none; }  /* "t" still jumps to today */
 }
 @media (max-width: 900px) {
   .app { grid-template-columns: minmax(0, 1fr) 0; }
