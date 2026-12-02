@@ -22,6 +22,7 @@
     if (![15, 30].includes(s.slot_min)) return 'Slot must be 15 or 30 minutes.';
     if (!int(s.week_start) || s.week_start < 0 || s.week_start > 6) return 'Week start must be a weekday.';
     if (!['light', 'dark', 'system'].includes(s.theme)) return 'Unknown theme.';
+    if (!['gregorian', 'persian'].includes(s.calendar)) return 'Unknown calendar.';
     if (!int(s.default_block_min) || s.default_block_min < 15 || s.default_block_min > 240 || s.default_block_min % s.slot_min) return 'Default block length must be 15–240 and a multiple of the slot (' + s.slot_min + ' min).';
     if (!int(s.pomodoro_work_min) || s.pomodoro_work_min < 5 || s.pomodoro_work_min > 90) return 'Focus length must be 5–90 minutes.';
     if (!int(s.pomodoro_break_min) || s.pomodoro_break_min < 1 || s.pomodoro_break_min > 30) return 'Break length must be 1–30 minutes.';
@@ -32,6 +33,7 @@
     const s = st.settings;
     const c = {
       theme: select('set-theme', s.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
+      calendar: select('set-calendar', s.calendar, [['gregorian', 'Gregorian (Persian dates shown small)'], ['persian', 'Persian · Solar Hijri (Gregorian shown small)']]),
       day_start_hour: select('set-start', s.day_start_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
       day_end_hour: select('set-end', s.day_end_hour, range(1, 24).map((x) => [x, D.fmtMin(x * 60)])),
       slot_min: select('set-slot', s.slot_min, [[15, '15 minutes'], [30, '30 minutes']]),
@@ -59,6 +61,7 @@
         const form = h('form', { class: 'dlg-body', id: 'set-form', novalidate: true },
           h('div', { class: 'settings-grid' },
             field('set-theme', 'Theme', c.theme),
+            field('set-calendar', 'Main calendar', c.calendar, 'Titles, month view and dates use it; the other calendar stays visible next to it'),
             field('set-week', 'Week starts on', c.week_start),
             field('set-start', 'Day starts at', c.day_start_hour, 'First hour shown in day and week view'),
             field('set-end', 'Day ends at', c.day_end_hour),
@@ -101,7 +104,7 @@
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const next = {};
-          for (const k in c) next[k] = k === 'theme' ? c[k].value : Number(c[k].value);
+          for (const k in c) next[k] = k === 'theme' || k === 'calendar' ? c[k].value : Number(c[k].value);
           const problem = validate(next);
           if (problem) { err.textContent = problem; return; }
           try {

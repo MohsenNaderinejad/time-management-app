@@ -142,6 +142,12 @@ T.check('theme: data-theme=dark', J("document.documentElement.dataset.theme") ==
 T.check('grid: starts at 08:00', J("document.querySelector('.cal-hour').textContent") == '08:00')
 shot(c, 'p1-week-dark.png')
 J("TB.repo.setSettings({theme:'light'})"); time.sleep(0.2)
+J("TB.repo.setSettings({calendar:'persian'})"); J("TB.state.setView('month')"); J("TB.state.setAnchor('2026-12-03')"); time.sleep(0.3)
+title = J("[...document.querySelectorAll('#period-title bdi')].map(b=>b.textContent)")
+T.check('persian: month title in Solar Hijri, Gregorian beside it', title == ['\u2067آذر ۱۴۰۵\u2069', '22 Nov – 21 Dec 2026'], title)
+T.check('persian: month grid starts at 1 Azar', J("document.querySelectorAll('.month-cell:not(.is-out)').length") == 30)
+shot(c, 'p1-month-persian.png')
+J("TB.repo.setSettings({calendar:'gregorian'})"); J("TB.state.setView('week')"); J("TB.state.goToday()"); time.sleep(0.2)
 T.check('theme: light', J("getComputedStyle(document.body).backgroundColor") == 'rgb(247, 244, 236)')
 
 # ---- focus timer ----

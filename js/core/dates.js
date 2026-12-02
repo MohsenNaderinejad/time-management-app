@@ -39,8 +39,9 @@
   function startOfWeek(s, weekStart) {
     return addDays(s, -((dow(s) - weekStart + 7) % 7));
   }
-  function startOfMonth(s) { return s.slice(0, 8) + '01'; }
+  function startOfMonth(s) { return mode === 'persian' ? jMonthStart(s) : s.slice(0, 8) + '01'; }
   function addMonths(s, n) {
+    if (mode === 'persian') return jAddMonths(s, n);
     const d = parse(s);
     const target = new Date(d.getFullYear(), d.getMonth() + n, 1);
     const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
@@ -78,15 +79,73 @@
     return toDateStr(d) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
   }
 
+  // ---------- Persian (Solar Hijri / Jalali) calendar ----------
+  // Conversion comes from the browser's ICU data (Intl, calendar 'persian'), so leap years follow the
+  // official calendar without a hand-written algorithm. Names and digits are Persian script.
+  const J_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+  const DOW_FA = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه']; // indexed like getDay()
+  const faDigits = (v) => String(v).replace(/\d/g, (c) => '۰۱۲۳۴۵۶۷۸۹'[c]);
+  let jFmt = null;
+  const jCache = new Map();
+  // 'YYYY-MM-DD' (Gregorian) → { y, m, d } in the Persian calendar. 2026-03-21 → { y: 1405, m: 1, d: 1 }.
+  function jParts(s) {
+    let r = jCache.get(s);
+    if (!r) {
+      const m = RE_DATE.exec(s);
+      jFmt = jFmt || new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', { timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric' });
+      const p = {};
+      for (const x of jFmt.formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)))) p[x.type] = x.value; // noon UTC: no day shift
+      r = { y: parseInt(p.year, 10), m: +p.month, d: +p.day };
+      jCache.set(s, r);
+    }
+    return r;
+  }
+  const jMonthStart = (s) => addDays(s, 1 - jParts(s).d);
+  const jNextMonth = (start) => jMonthStart(addDays(start, 32)); // every Persian month has 29–31 days
+  function jAddMonths(s, n) {
+    const day = jParts(s).d;
+    let start = jMonthStart(s);
+    for (let i = 0; i < Math.abs(n); i++) start = n > 0 ? jNextMonth(start) : jMonthStart(addDays(start, -1));
+    const len = diffDays(start, jNextMonth(start));
+    return addDays(start, Math.min(day, len) - 1);
+  }
+  // Persian text is wrapped in a right-to-left isolate (RLI … PDI), so it reads correctly inside
+  // English text anywhere (titles, toasts, inbox) without extra markup.
+  const rtl = (t) => '\u2067' + t + '\u2069';
+  const short = (s) => faDigits(jParts(s).d) + ' ' + J_MONTHS[jParts(s).m - 1];
+  function faLabel(s, opts) {
+    const j = jParts(s);
+    const base = DOW_FA[dow(s)] + ' ' + short(s);
+    return rtl(opts && opts.year ? base + ' ' + faDigits(j.y) : base);
+  }
+  const faShort = (s) => rtl(short(s));
+  const faMonthLabel = (s) => rtl(J_MONTHS[jParts(s).m - 1] + ' ' + faDigits(jParts(s).y));
+  function faRangeLabel(a, b) {
+    const x = jParts(a), y = jParts(b);
+    if (x.y !== y.y) return rtl(short(a) + ' ' + faDigits(x.y) + ' – ' + short(b) + ' ' + faDigits(y.y));
+    if (x.m !== y.m) return rtl(short(a) + ' – ' + short(b) + ' ' + faDigits(y.y));
+    return rtl(faDigits(x.d) + ' – ' + faDigits(y.d) + ' ' + J_MONTHS[y.m - 1] + ' ' + faDigits(y.y));
+  }
+
+  // Main calendar for labels, month grids and month steps: 'gregorian' (default) or 'persian'.
+  let mode = 'gregorian';
+  function setCalendar(c) { mode = c === 'persian' ? 'persian' : 'gregorian'; }
+
   function label(s, opts) {
+    if (mode === 'persian') return faLabel(s, opts);
     const d = parse(s);
     opts = opts || {};
     const day = (opts.long ? DOW_LONG : DOW_SHORT)[d.getDay()];
     const base = day + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
     return opts.year ? base + ' ' + d.getFullYear() : base;
   }
-  function monthLabel(s) { const d = parse(s); return MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+  function monthLabel(s) {
+    if (mode === 'persian') return faMonthLabel(s);
+    const d = parse(s);
+    return MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
   function rangeLabel(a, b) {
+    if (mode === 'persian') return faRangeLabel(a, b);
     const x = parse(a), y = parse(b);
     const mx = MONTHS[x.getMonth()].slice(0, 3), my = MONTHS[y.getMonth()].slice(0, 3);
     if (x.getFullYear() !== y.getFullYear()) return x.getDate() + ' ' + mx + ' ' + x.getFullYear() + ' – ' + y.getDate() + ' ' + my + ' ' + y.getFullYear();
@@ -94,8 +153,27 @@
     return x.getDate() + ' – ' + y.getDate() + ' ' + mx + ' ' + y.getFullYear();
   }
 
+  const gShort = (s) => parse(s).getDate() + ' ' + MONTHS[parse(s).getMonth()].slice(0, 3);
+  function gRange(a, b) { const m = mode; mode = 'gregorian'; try { return rangeLabel(a, b); } finally { mode = m; } }
+  // The other calendar, shown small next to the main one.
+  const alt = (s) => (mode === 'persian' ? gShort(s) : faShort(s));
+  const altRange = (a, b) => (mode === 'persian' ? gRange(a, b) : faRangeLabel(a, b));
+  // Day number in the main calendar ('11' or '۱۱') and the alt calendar.
+  const dayNum = (s) => (mode === 'persian' ? faDigits(jParts(s).d) : String(parse(s).getDate()));
+  const altDayNum = (s) => (mode === 'persian' ? String(parse(s).getDate()) : faDigits(jParts(s).d));
+  // Same month in the main calendar (month view: days outside the month are dimmed).
+  function sameMonth(a, b) {
+    if (mode !== 'persian') return a.slice(0, 7) === b.slice(0, 7);
+    const x = jParts(a), y = jParts(b);
+    return x.y === y.y && x.m === y.m;
+  }
+  // Last day of the main-calendar month containing s.
+  const endOfMonth = (s) => addDays(addMonths(startOfMonth(s), 1), -1);
+
   TB.dates = {
-    DOW_SHORT, DOW_LONG, MONTHS, pad2,
+    DOW_SHORT, DOW_LONG, MONTHS, J_MONTHS, DOW_FA, pad2, faDigits, jParts, setCalendar,
+    get calendar() { return mode; },
+    alt, altRange, dayNum, altDayNum, sameMonth, endOfMonth,
     toDateStr, parse, isValid, today, addDays, diffDays, dow,
     startOfWeek, startOfMonth, addMonths, monthGrid, range, weekDates,
     fmtMin, fmtDuration, fmtHours, nowMin, stamp, label, monthLabel, rangeLabel,

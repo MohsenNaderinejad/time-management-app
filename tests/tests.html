@@ -259,6 +259,33 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(d({ dirty: true, baseRev: 'a' }, null), 'gone');
   });
 
+  test('persian: conversion matches the official calendar (incl. leap 1403)', () => {
+    eq(D.jParts('2026-03-21'), { y: 1405, m: 1, d: 1 });   // Nowruz 1405
+    eq(D.jParts('2026-03-20'), { y: 1404, m: 12, d: 29 });
+    eq(D.jParts('2025-03-20'), { y: 1403, m: 12, d: 30 });  // 1403 is a leap year
+    eq(D.jParts('2026-12-03'), { y: 1405, m: 9, d: 12 });
+  });
+  const fa = (t) => '\u2067' + t + '\u2069'; // right-to-left isolate around Persian text
+  test('persian: month grid, month steps with clamping, labels', () => {
+    D.setCalendar('persian');
+    try {
+      const g = D.monthGrid('2026-12-03', 6);
+      eq(g.length, 42); eq(g[0], '2026-11-21'); eq(D.dow(g[0]), 6); ok(g.includes('2026-11-22')); // 1 Azar = Sun 22 Nov
+      eq(D.startOfMonth('2026-12-03'), '2026-11-22'); eq(D.endOfMonth('2026-12-03'), '2026-12-21');
+      eq(D.addMonths('2026-03-20', 1), '2026-04-18');  // 29 Esfand → 29 Farvardin
+      eq(D.addMonths('2026-09-22', 1), '2026-10-22');  // 31 Shahrivar → 30 Mehr (clamped)
+      eq(D.addMonths('2026-03-21', -1), '2026-02-20'); // 1 Farvardin → 1 Esfand
+      eq(D.addMonths('2026-03-21', 12), '2027-03-21');
+      eq(D.monthLabel('2026-12-03'), fa('آذر ۱۴۰۵'));
+      eq(D.rangeLabel('2026-11-30', '2026-12-06'), fa('۹ – ۱۵ آذر ۱۴۰۵'));
+      eq(D.label('2026-12-03'), fa('پنجشنبه ۱۲ آذر'));
+      eq(D.alt('2026-12-03'), '3 Dec');
+      ok(D.sameMonth('2026-11-22', '2026-12-21') && !D.sameMonth('2026-11-21', '2026-11-22'));
+    } finally { D.setCalendar('gregorian'); }
+    eq(D.alt('2026-12-03'), fa('۱۲ آذر'));
+    eq(D.monthLabel('2026-12-03'), 'December 2026');
+  });
+
   document.getElementById('summary').textContent = (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed';
   document.getElementById('summary').className = fail ? 'fail' : 'pass';
   document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + (pass + fail);

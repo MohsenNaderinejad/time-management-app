@@ -33,6 +33,9 @@
 .cal-dayhead button:hover .dow { color: var(--text); }
 .cal-dayhead .dow { font-size: var(--fs-12); font-weight: 500; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
 .cal-dayhead .dom { font: 600 var(--fs-20)/1.2 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; }
+.alt-date { font: 500 var(--fs-11)/1.2 var(--font-sans); color: var(--text-muted); white-space: nowrap; }
+.cal-dayhead .alt-date { margin-inline-start: auto; }
+.month-top .alt-date { margin-inline-end: auto; margin-inline-start: var(--space-1); font-weight: 400; }
 .cal-dayhead .meta { font-size: var(--fs-11); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cal-dayhead.is-today { background: var(--today-bg); }
 .cal-dayhead.is-today .dom {

@@ -6,3 +6,4 @@ and makes no third-party requests.
 
 - Inter (Rasmus Andersson): body and UI text.
 - Fraunces (Undercase Type): titles.
+- Vazirmatn (Saber Rastikerdar): Persian dates (arabic subset, loaded only when Persian text shows).

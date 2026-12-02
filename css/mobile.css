@@ -36,6 +36,7 @@
   .pill .pill-btn { font-size: 0; position: absolute; inset: 0; }
   .pill { position: relative; }
   #btn-more { display: inline-flex; }
+  .topbar .btn { flex: none; }
 
   /* ---- Quick-add: a sheet above the keyboard, opened by + ---- */
   .topbar .quickadd { display: none; }
@@ -117,6 +118,7 @@
   /* ---- Calendar ---- */
   .cal-dayhead { padding: var(--space-1); }
   .cal-dayhead .meta, .outside-chip { display: none; }
+  .cal:not([style*="--cols: 1"]) .cal-dayhead .alt-date { font-size: 10px; margin: 0; }
   .cal[style*="--cols: 1"] .cal-dayhead .meta { display: block; }
   .cal-dayhead .dom { font-size: var(--fs-16); }
   .cal-dayhead button { flex-direction: column; gap: 0; align-items: flex-start; }

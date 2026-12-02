@@ -100,6 +100,7 @@ CREATE INDEX idx_tasks_status     ON tasks(status, sort_order);
     pomodoro_work_min: 25,
     pomodoro_break_min: 5,
     last_view: 'week',
+    calendar: 'gregorian', // main calendar: 'gregorian' | 'persian' (the other one is shown small)
   };
 
   const SEED_CATEGORIES = [

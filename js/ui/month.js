@@ -9,7 +9,6 @@
   function render(main) {
     const dates = st.dates();
     const today = D.today();
-    const month = st.anchor.slice(0, 7);
     const occs = st.occurrences(dates[0], dates[dates.length - 1]);
     st.lastOccs = new Map(occs.map((o) => [o.key, o]));
     const byDate = new Map(dates.map((d) => [d, []]));
@@ -34,12 +33,13 @@
       const label = D.label(d, { long: true }) + (total ? ', ' + D.fmtHours(total) + ' planned: ' + cats.map((c) => (st.cat(c.category_id) || { name: 'Uncategorized' }).name + ' ' + D.fmtHours(c.minutes)).join(', ') : ', nothing planned');
       grid.append(h('button', {
         type: 'button',
-        class: 'month-cell' + (d.slice(0, 7) !== month ? ' is-out' : '') + (d === today ? ' is-today' : ''),
+        class: 'month-cell' + (D.sameMonth(d, st.anchor) ? '' : ' is-out') + (d === today ? ' is-today' : ''),
         'aria-label': label + '. Open day.',
         onclick: () => st.openDay(d),
       },
       h('div', { class: 'month-top' },
-        h('span', { class: 'month-dom' }, String(D.parse(d).getDate())),
+        h('span', { class: 'month-dom' }, D.dayNum(d)),
+        h('bdi', { class: 'alt-date' }, D.altDayNum(d) === '1' || D.altDayNum(d) === '۱' ? D.alt(d) : D.altDayNum(d)),
         total ? h('span', { class: 'month-total' }, D.fmtHours(total)) : null),
       shown.map((c) => {
         const cat = st.cat(c.category_id);

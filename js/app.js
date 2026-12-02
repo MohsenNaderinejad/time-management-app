@@ -7,17 +7,19 @@
   let mounted = false;
   let renderQueued = false;
 
+  // [main calendar, the other calendar (small)]
   function periodTitle() {
-    if (st.view === 'day') return D.label(st.anchor, { long: true, year: true });
-    if (st.view === 'month') return D.monthLabel(st.anchor);
+    if (st.view === 'day') return [D.label(st.anchor, { long: true, year: true }), D.alt(st.anchor)];
+    if (st.view === 'month') { const a = D.startOfMonth(st.anchor); return [D.monthLabel(st.anchor), D.altRange(a, D.endOfMonth(a))]; }
     const ds = st.dates();
-    return D.rangeLabel(ds[0], ds[6]);
+    return [D.rangeLabel(ds[0], ds[6]), D.altRange(ds[0], ds[6])];
   }
 
   function render() {
     renderQueued = false;
     if (!mounted) return;
-    qs('#period-title').textContent = periodTitle();
+    const [title, alt] = periodTitle();
+    qs('#period-title').replaceChildren(h('bdi', null, title), h('bdi', { class: 'period-alt' }, alt));
     for (const b of document.querySelectorAll('#view-switch button')) b.setAttribute('aria-pressed', String(b.dataset.view === st.view));
     const main = qs('#view');
     const view = st.view === 'month' ? TB.month : TB.grid;

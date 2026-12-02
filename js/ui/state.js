@@ -15,6 +15,7 @@
 
     load() {
       this.settings = TB.repo.getSettings();
+      D.setCalendar(this.settings.calendar);
       this.refreshCategories();
       // The last view is remembered per device (phone and laptop want different defaults), then in the DB.
       const ok = (v) => ['day', 'week', 'month'].includes(v);
@@ -86,6 +87,7 @@
     state.refreshCategories();
     if (JSON.stringify(prev) !== JSON.stringify(state.settings)) {
       applyTheme(state.settings.theme);
+      D.setCalendar(state.settings.calendar);
       TB.bus.emit('settings:changed');
     }
   });

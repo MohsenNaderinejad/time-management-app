@@ -91,7 +91,8 @@
           disabled: st.view === 'day',
         },
         h('span', { class: 'dow' }, D.DOW_SHORT[D.dow(d)]),
-        h('span', { class: 'dom' }, String(D.parse(d).getDate()))),
+        h('span', { class: 'dom' }, D.dayNum(d)),
+        h('bdi', { class: 'alt-date' }, D.alt(d))),
         h('span', { class: 'meta' }, planned ? D.fmtHours(planned) + ' planned' : ' '),
         outsideChip(before, 'before ' + D.fmtMin(g.dayStart))));
 
