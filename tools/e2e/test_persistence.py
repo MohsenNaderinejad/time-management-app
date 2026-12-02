@@ -4,7 +4,7 @@ from common import CDP, PICKER_STUB, Checks, app_url, open_fs_panel
 
 T = Checks("persistence")
 c = CDP()
-c.call("Page.addScriptToEvaluateOnNewDocument", source=PICKER_STUB)
+c.call("Page.addScriptToEvaluateOnNewDocument", source=PICKER_STUB + "window.TB_TEST_CONFIG = { GOOGLE_CLIENT_ID: '' };")  # test the unconfigured state
 c.goto(app_url())
 c.wait("document.querySelector('.onboarding-card button')", 15)
 labels = c.js("[...document.querySelectorAll('.onboarding-card .onboarding-choice strong')].map(b=>b.textContent)")
