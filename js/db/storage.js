@@ -1,53 +1,43 @@
-// Persistence: File System Access handle (kept in IndexedDB), debounced autosave with an mtime
-// conflict check, export/import and daily local snapshots.
-// Emits: db:ready (first DB of the session), db:replaced (DB swapped), save:status, toast.
+// Storage orchestrator: the open DB lives in memory, is saved to the IndexedDB cache ~800 ms after a change
+// (crash-safe local save) and pushed to the adapter's remote copy after adapter.pushDelay.
+// Adapters: TB.adapters.fsaccess | local (| gdrive). One writer tab per device (Web Locks).
+// Emits: db:ready (first DB of the session), db:replaced (DB swapped), save:status, storage:readonly, toast.
 (function () {
   'use strict';
   const D = TB.dates;
-  const TYPES = [{ description: 'SQLite', accept: { 'application/x-sqlite3': ['.sqlite'] } }];
-  const DEBOUNCE_MS = 1000;
+  const C = TB.cache;
+  const A = TB.adapters;
+  const LOCAL_MS = 800;
   const SNAPSHOT_KEEP = 7;
 
-  let handle = null;
-  let lastKnownMtime = 0;
-  let dirty = false;
-  let saving = false;
+  let adapter = null;
+  let meta = {};              // { mode, fileName, baseRev, dirty, lastPushAt, lastPullAt }
+  let writes = 0;             // bumped by every change; a push clears dirty only if no change happened meanwhile
+  let localTimer = null;
+  let pushTimer = null;
+  let localPending = false;
+  let pushing = false;
   let again = false;
-  let timer = null;
-  let savedAt = null;
   let lastError = null;
+  let savedAt = null;
   let started = false;
+  let readOnly = false;
+  let releaseLock = null;
+  let askedPersist = false;
 
-  // ---------- IndexedDB ----------
-  let idbPromise = null;
-  function idb() {
-    if (!idbPromise) {
-      idbPromise = new Promise((resolve, reject) => {
-        const r = indexedDB.open('timebox', 1);
-        r.onupgradeneeded = () => {
-          r.result.createObjectStore('handles');
-          r.result.createObjectStore('snapshots');
-        };
-        r.onsuccess = () => resolve(r.result);
-        r.onerror = () => reject(r.error);
-      });
-    }
-    return idbPromise;
+  // ---------- Sync decision ----------
+  // Why this never loses data silently:
+  // - Local data is discarded only by 'pull' (or the user choosing Drive's / the disk's version). 'pull' happens
+  //   only when dirty = false, i.e. every local change was already pushed: local is a prefix of the remote history.
+  // - Remote data is overwritten only by 'push' (or the user choosing "keep mine"). 'push' happens only when
+  //   remoteRev = baseRev, i.e. the remote is exactly the version local changes were built on, so its content
+  //   is already contained in the local copy.
+  // - Every other case ('conflict', 'gone') goes to a human.
+  function decide(local, remote) {
+    if (!remote) return 'gone';
+    if (remote.rev === local.baseRev) return local.dirty ? 'push' : 'none';
+    return local.dirty ? 'conflict' : 'pull';
   }
-  async function idbDo(store, mode, fn) {
-    const db = await idb();
-    return new Promise((resolve, reject) => {
-      const t = db.transaction(store, mode);
-      const req = fn(t.objectStore(store));
-      t.oncomplete = () => resolve(req && req.result);
-      t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error);
-    });
-  }
-  const idbGet = (store, key) => idbDo(store, 'readonly', (s) => s.get(key));
-  const idbPut = (store, key, val) => idbDo(store, 'readwrite', (s) => s.put(val, key));
-  const idbDel = (store, key) => idbDo(store, 'readwrite', (s) => s.delete(key));
-  const idbKeys = (store) => idbDo(store, 'readonly', (s) => s.getAllKeys());
 
   // ---------- Helpers ----------
   function notTimebox() {
@@ -55,7 +45,9 @@
     e.name = 'NotTimeboxError';
     return e;
   }
-  const isAbort = (e) => e && e.name === 'AbortError';
+  function gone() {
+    return Object.assign(new Error('File moved or deleted'), { name: 'NotFoundError' });
+  }
 
   // Validates and migrates bytes into a new connection (not yet current).
   function loadValidated(bytes) {
@@ -73,16 +65,15 @@
   function status() {
     let state = 'saved';
     if (lastError) state = 'error';
-    else if (saving || dirty) state = 'saving';
-    TB.bus.emit('save:status', { state, savedAt, error: lastError && lastError.message, missing: lastError && lastError.name === 'NotFoundError', fileName: handle && handle.name });
+    else if (localPending || pushing || (meta.dirty && adapter && adapter.push)) state = 'saving';
+    TB.bus.emit('save:status', { state, savedAt, mode: adapter && adapter.kind, readOnly, error: lastError && lastError.message, missing: lastError && lastError.name === 'NotFoundError', fileName: adapter && adapter.name });
   }
 
   // Makes db current. First time emits db:ready, after that db:replaced.
-  function activate(db, h, mtime) {
+  function activate(db, ad, rev, dirty) {
     TB.sqlite.use(db);
-    handle = h;
-    lastKnownMtime = mtime;
-    dirty = false;
+    adapter = ad;
+    meta = Object.assign({}, meta, { mode: ad.kind, fileName: ad.name, baseRev: rev, dirty: !!dirty });
     lastError = null;
     savedAt = new Date();
     status();
@@ -90,43 +81,74 @@
     started = true;
   }
 
-  async function writeTo(h, db) {
-    const bytes = TB.sqlite.exportBytes(db);
-    const w = await h.createWritable(); // Chrome writes a temp file and swaps on close
-    await w.write(bytes);
-    await w.close();
-    return (await h.getFile()).lastModified;
+  // Cache the current DB without marking it changed (after open / pull).
+  function persist() {
+    return C.saveState(TB.sqlite.exportBytes(), Object.assign({}, meta)).catch((e) => console.warn('[TB.storage] cache write failed', e));
   }
 
   // ---------- Launch flow ----------
-  // Returns { state: 'none'|'ready'|'prompt'|'denied'|'missing'|'invalid'|'error', name?, message? }
+  // → { state: 'none'|'ready'|'prompt'|'denied'|'missing'|'invalid'|'error', name?, message? }
   async function probe() {
-    let h;
-    try { h = await idbGet('handles', 'main'); } catch (e) { return { state: 'error', message: 'IndexedDB unavailable: ' + e.message }; }
-    if (!h) return { state: 'none' };
-    let perm;
-    try { perm = await h.queryPermission({ mode: 'readwrite' }); } catch (e) { return { state: 'error', message: e.message }; }
-    if (perm === 'prompt') return { state: 'prompt', name: h.name };
-    if (perm !== 'granted') return { state: 'denied', name: h.name };
-    return openHandle(h);
+    try { meta = (await C.get('state', 'meta')) || {}; } catch (e) { return { state: 'error', message: 'IndexedDB unavailable: ' + e.message }; }
+    if (!(await lock())) {
+      readOnly = true;
+      TB.bus.emit('storage:readonly', true);
+    }
+    const mode = meta.mode || 'fsaccess'; // v1 installs have a stored handle but no meta
+    if (mode === 'fsaccess') {
+      const r = await A.fsaccess.connect(false);
+      return r.state === 'ready' ? openRemote(A.fsaccess) : r;
+    }
+    const bytes = await C.get('state', 'bytes');
+    if (!bytes || !A[mode]) return { state: 'none' };
+    // Open the cached copy right away (instant, offline); syncing happens afterwards.
+    const { db, migrated } = loadValidated(bytes);
+    activate(db, A[mode], meta.baseRev, meta.dirty);
+    if (migrated) markChanged();
+    return { state: 'ready' };
   }
 
   // Needs a user gesture (button click), never call on load.
   async function reconnect() {
-    const h = await idbGet('handles', 'main');
-    if (!h) return { state: 'none' };
-    const p = await h.requestPermission({ mode: 'readwrite' });
-    if (p !== 'granted') return { state: 'denied', name: h.name };
-    return openHandle(h);
+    const r = await A.fsaccess.connect(true);
+    return r.state === 'ready' ? openRemote(A.fsaccess) : r;
   }
 
-  async function openHandle(h) {
+  async function openRemote(ad) {
+    try {
+      const { bytes, rev } = await ad.pull();
+      const { db, migrated } = loadValidated(bytes);
+      activate(db, ad, rev);
+      await persist();
+      if (migrated) markChanged();
+      return { state: 'ready' };
+    } catch (e) {
+      if (e.name === 'NotFoundError') return { state: 'missing', name: ad.name };
+      if (e.name === 'NotTimeboxError') return { state: 'invalid', name: ad.name };
+      return { state: 'error', message: e.message };
+    }
+  }
+
+  // ---------- fsaccess entry points (pickers) ----------
+  async function createNew() {
+    const h = await A.fsaccess.pickNew();
+    if (!h) return false;
+    const db = TB.sqlite.load();
+    TB.schema.migrate(db);
+    TB.schema.seed(db);
+    return adoptNewFile(db, h);
+  }
+
+  async function openExisting() {
+    const h = await A.fsaccess.pickOpen();
+    if (!h) return null;
     try {
       const f = await h.getFile();
       const { db, migrated } = loadValidated(new Uint8Array(await f.arrayBuffer()));
-      activate(db, h, f.lastModified);
-      await idbPut('handles', 'main', h);
-      if (migrated) markDirty();
+      await A.fsaccess.remember(h);
+      activate(db, A.fsaccess, String(f.lastModified));
+      await persist();
+      if (migrated) markChanged();
       return { state: 'ready' };
     } catch (e) {
       if (e.name === 'NotFoundError') return { state: 'missing', name: h.name };
@@ -135,133 +157,191 @@
     }
   }
 
-  async function createNew() {
-    let h;
-    try { h = await showSaveFilePicker({ suggestedName: 'timebox.sqlite', types: TYPES }); } catch (e) { if (isAbort(e)) return false; throw e; }
-    const db = TB.sqlite.load();
-    TB.schema.migrate(db);
-    TB.schema.seed(db);
-    return adoptNewFile(db, h);
-  }
-
-  async function openExisting() {
-    let h;
-    try { [h] = await showOpenFilePicker({ types: TYPES, multiple: false }); } catch (e) { if (isAbort(e)) return null; throw e; }
-    return openHandle(h);
-  }
-
   // Fallback: load a read-only copy, then force "Save as…" to a writable file.
   async function importCopy(file) {
     const { db } = loadValidated(new Uint8Array(await file.arrayBuffer()));
     let h;
-    try { h = await showSaveFilePicker({ suggestedName: file.name.endsWith('.sqlite') ? file.name : 'timebox.sqlite', types: TYPES }); } catch (e) {
-      db.close();
-      if (isAbort(e)) return false;
-      throw e;
-    }
+    try { h = await A.fsaccess.pickNew(file.name.endsWith('.sqlite') ? file.name : 'timebox.sqlite'); } catch (e) { db.close(); throw e; }
+    if (!h) { db.close(); return false; }
     return adoptNewFile(db, h);
   }
 
   // Writes db to h, then makes both current. On a failed write the current DB stays untouched.
   async function adoptNewFile(db, h) {
-    let mtime;
-    try { mtime = await writeTo(h, db); } catch (e) { if (db !== TB.sqlite.db) db.close(); throw e; }
-    activate(db, h, mtime);
-    await idbPut('handles', 'main', h);
+    let rev;
+    try { rev = await A.fsaccess.adopt(h, TB.sqlite.exportBytes(db)); } catch (e) { if (db !== TB.sqlite.db) db.close(); throw e; }
+    activate(db, A.fsaccess, rev);
+    await persist();
     return true;
-  }
-
-  // ---------- Autosave ----------
-  function markDirty() {
-    dirty = true;
-    status();
-    clearTimeout(timer);
-    timer = setTimeout(save, DEBOUNCE_MS);
-  }
-
-  async function save() {
-    clearTimeout(timer);
-    if (!handle || !dirty) return;
-    if (saving) { again = true; return; }
-    saving = true;
-    again = false;
-    status();
-    try {
-      const f = await handle.getFile();
-      if (f.lastModified > lastKnownMtime) {
-        const choice = await TB.dom.choose({
-          title: 'The file changed on disk',
-          text: handle.name + ' was modified outside this tab (another machine, Google Drive, or another tab). Your unsaved changes are still in memory. What should happen?',
-          buttons: [
-            { label: 'Reload from disk', value: 'reload' },
-            { label: 'Save my version as copy…', value: 'copy' },
-            { label: 'Overwrite disk', value: 'overwrite', kind: 'danger' },
-          ],
-        });
-        if (choice === 'reload') {
-          saving = false;
-          dirty = false;
-          await reloadFromDisk('Reloaded from disk. Your unsaved changes were discarded.');
-          return;
-        }
-        if (choice === 'copy') {
-          saving = false;
-          await saveAs('-copy');
-          return;
-        }
-        if (choice !== 'overwrite') throw new Error('file changed on disk');
-      }
-      dirty = false;
-      lastKnownMtime = await writeTo(handle);
-      savedAt = new Date();
-      lastError = null;
-      maybeSnapshot().catch((e) => console.warn('[TB.storage] snapshot failed', e));
-    } catch (e) {
-      dirty = true;
-      lastError = e;
-      console.error('[TB.storage] save failed', e);
-    } finally {
-      saving = false;
-      status();
-    }
-    if (again && dirty && !lastError) save();
-  }
-
-  async function reloadFromDisk(msg) {
-    const r = await openHandle(handle);
-    if (r.state !== 'ready') {
-      lastError = new Error(r.state === 'missing' ? 'File moved or deleted' : (r.message || 'reload failed'));
-      if (r.state === 'missing') lastError.name = 'NotFoundError';
-      status();
-      return;
-    }
-    TB.bus.emit('toast', { text: msg });
   }
 
   // "Save as…": write the current DB to a new file and keep working in it.
   async function saveAs(suffix) {
-    const base = handle ? handle.name.replace(/\.sqlite$/, '') : 'timebox';
-    let h;
-    try { h = await showSaveFilePicker({ suggestedName: base + (suffix || '') + '.sqlite', types: TYPES }); } catch (e) {
-      if (isAbort(e)) { status(); return false; }
-      throw e;
-    }
+    const base = (A.fsaccess.name || 'timebox').replace(/\.sqlite$/, '');
+    const h = await A.fsaccess.pickNew(base + (suffix || '') + '.sqlite');
+    if (!h) { status(); return false; }
     await adoptNewFile(TB.sqlite.db, h);
     TB.bus.emit('toast', { text: 'Saved. Now working in ' + h.name });
     return true;
   }
 
-  // Picks up edits made elsewhere when the tab regains focus, if nothing local is pending.
-  async function checkDisk() {
-    if (!handle || dirty || saving || lastError) return;
+  // 'local' mode: a fresh database kept only in this browser.
+  async function startLocal() {
+    const db = TB.sqlite.load();
+    TB.schema.migrate(db);
+    TB.schema.seed(db);
+    activate(db, A.local, null);
+    await persist();
+    return true;
+  }
+
+  // ---------- Save path ----------
+  function markChanged() {
+    if (!adapter || readOnly) return;
+    writes++;
+    meta.dirty = true;
+    localPending = true;
+    status();
+    clearTimeout(localTimer);
+    localTimer = setTimeout(saveLocal, LOCAL_MS);
+    if (adapter.push) {
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(push, adapter.pushDelay);
+    }
+  }
+
+  // Crash-safe local save: bytes + meta to IndexedDB in one transaction.
+  async function saveLocal() {
+    clearTimeout(localTimer);
+    if (!localPending) return;
+    localPending = false;
+    if (!adapter.push) meta.dirty = false; // nothing to push: the cache is the store
     try {
-      const f = await handle.getFile();
-      if (f.lastModified > lastKnownMtime && !dirty && !saving) await reloadFromDisk('Reloaded changes from disk');
+      await C.saveState(TB.sqlite.exportBytes(), Object.assign({}, meta));
+      if (!adapter.push) { savedAt = new Date(); lastError = null; }
+      maybeSnapshot().catch((e) => console.warn('[TB.storage] snapshot failed', e));
+      if (!askedPersist && navigator.storage && navigator.storage.persist) { askedPersist = true; navigator.storage.persist().catch(() => {}); }
+    } catch (e) {
+      localPending = true;
+      lastError = e;
+      console.error('[TB.storage] local save failed', e);
+    }
+    status();
+  }
+
+  async function push() {
+    clearTimeout(pushTimer);
+    if (!adapter || !adapter.push || !meta.dirty || readOnly) return;
+    if (pushing) { again = true; return; }
+    pushing = true;
+    again = false;
+    status();
+    const w = writes;
+    try {
+      if (localPending) await saveLocal(); // the cache is never behind the remote
+      const r = await adapter.push(TB.sqlite.exportBytes(), meta.baseRev);
+      if (r.gone) throw gone();
+      if (r.conflict) {
+        pushing = false;
+        await resolveConflict(r.rev);
+        return;
+      }
+      meta.baseRev = r.rev;
+      if (writes === w) meta.dirty = false;
+      meta.lastPushAt = D.stamp();
+      savedAt = new Date();
+      lastError = null;
+      await C.put('state', 'meta', Object.assign({}, meta));
     } catch (e) {
       lastError = e;
-      if (e.name === 'NotFoundError') lastError = Object.assign(new Error('File moved or deleted'), { name: 'NotFoundError' });
+      console.error('[TB.storage] save failed', e.name, e.message);
+    } finally {
+      pushing = false;
       status();
     }
+    if ((again || meta.dirty) && !lastError && writes !== w) push();
+  }
+
+  // Both sides changed. The adapter asks the human. → choice handled here.
+  async function resolveConflict(remoteRev) {
+    const choice = await adapter.conflict();
+    if (choice === 'theirs') {
+      meta.dirty = false;
+      await pullAndActivate('Reloaded from disk. Your unsaved changes were discarded.');
+    } else if (choice === 'mine') {
+      meta.baseRev = remoteRev; // overwrite exactly the version the human saw
+      await push();
+    } else if (choice === 'copy') {
+      await saveAs('-copy');
+    } else {
+      lastError = new Error('file changed on disk');
+      status();
+    }
+  }
+
+  async function pullAndActivate(msg) {
+    try {
+      const { bytes, rev } = await adapter.pull();
+      const { db, migrated } = loadValidated(bytes);
+      activate(db, adapter, rev);
+      meta.lastPullAt = D.stamp();
+      await persist();
+      if (migrated) markChanged();
+      TB.bus.emit('toast', { text: msg });
+    } catch (e) {
+      lastError = e.name === 'NotFoundError' ? gone() : e;
+      status();
+    }
+  }
+
+  // Picks up changes made elsewhere when nothing local is pending.
+  async function check() {
+    if (!adapter || !adapter.head || meta.dirty || pushing || lastError || readOnly) return;
+    try {
+      const hd = await adapter.head();
+      if (meta.dirty || pushing) return;
+      const d = decide(meta, hd);
+      if (d === 'pull') await pullAndActivate(adapter.pulledText);
+      else if (d === 'gone') { lastError = gone(); status(); }
+    } catch (e) {
+      lastError = e;
+      status();
+    }
+  }
+
+  // Save everything now (before handing the tab over, closing, or updating the app).
+  async function flush() {
+    if (localPending) await saveLocal();
+    if (meta.dirty) await push();
+  }
+
+  // ---------- One writer per device ----------
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('timebox') : null;
+  function lock() {
+    if (!navigator.locks) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      navigator.locks.request('timebox-writer', { ifAvailable: true }, (l) => {
+        resolve(!!l);
+        if (l) return new Promise((r) => { releaseLock = r; }); // held until this tab hands over or closes
+      });
+    });
+  }
+  if (channel) {
+    channel.onmessage = async (e) => {
+      if (e.data !== 'release' || !releaseLock) return;
+      try { await flush(); } catch (_) { /* the cache already holds every change */ }
+      readOnly = true;
+      TB.bus.emit('storage:readonly', true);
+      status();
+      releaseLock();
+      releaseLock = null;
+    };
+  }
+  // "Use this tab instead": ask the writer to flush and let go, then reload as the writer.
+  async function takeOver() {
+    if (channel) channel.postMessage('release');
+    await navigator.locks.request('timebox-writer', () => {});
+    location.reload();
   }
 
   // ---------- Export / import ----------
@@ -281,54 +361,59 @@
       await TB.dom.alert('Import failed', e.name === 'NotTimeboxError' ? file.name + ' is not a Timebox database.' : e.message);
       return false;
     }
-    return replaceWith(loaded.db, 'Import ' + file.name + '?', 'Current database: ' + TB.repo.countBlocks() + ' blocks. ' + file.name + ': ' + TB.repo.countBlocks(loaded.db) + ' blocks. The current data in ' + handle.name + ' will be replaced.');
+    return replaceWith(loaded.db, 'Import ' + file.name + '?', 'Current database: ' + TB.repo.countBlocks() + ' blocks. ' + file.name + ': ' + TB.repo.countBlocks(loaded.db) + ' blocks. The current data in ' + (adapter.name || 'this device') + ' will be replaced.');
   }
 
   async function replaceWith(db, title, text) {
     const ok = await TB.dom.confirm(title, text, 'Replace', 'danger');
     if (!ok) { db.close(); return false; }
-    const mtime = lastKnownMtime;
-    activate(db, handle, mtime);
-    markDirty();
+    activate(db, adapter, meta.baseRev);
+    markChanged();
     return true;
   }
 
   // ---------- Snapshots (one per day, last 7) ----------
   async function maybeSnapshot() {
     const key = D.today();
-    if (await idbGet('snapshots', key)) return;
-    await idbPut('snapshots', key, { bytes: TB.sqlite.exportBytes(), blocks: TB.repo.countBlocks(), file: handle.name, at: D.stamp() });
-    const keys = (await idbKeys('snapshots')).sort();
-    for (const k of keys.slice(0, Math.max(0, keys.length - SNAPSHOT_KEEP))) await idbDel('snapshots', k);
+    if (await C.get('snapshots', key)) return;
+    await C.put('snapshots', key, { bytes: TB.sqlite.exportBytes(), blocks: TB.repo.countBlocks(), file: adapter.name || adapter.label(), at: D.stamp() });
+    const keys = (await C.keys('snapshots')).sort();
+    for (const k of keys.slice(0, Math.max(0, keys.length - SNAPSHOT_KEEP))) await C.del('snapshots', k);
   }
   async function listSnapshots() {
-    const keys = (await idbKeys('snapshots')).sort().reverse();
+    const keys = (await C.keys('snapshots')).sort().reverse();
     const out = [];
     for (const k of keys) {
-      const s = await idbGet('snapshots', k);
+      const s = await C.get('snapshots', k);
       out.push({ date: k, blocks: s.blocks, size: s.bytes.length, file: s.file, at: s.at });
     }
     return out;
   }
   async function restoreSnapshot(date) {
-    const s = await idbGet('snapshots', date);
+    const s = await C.get('snapshots', date);
     if (!s) return false;
     const { db } = loadValidated(s.bytes);
     return replaceWith(db, 'Restore snapshot from ' + date + '?', 'Snapshot: ' + s.blocks + ' blocks. Current: ' + TB.repo.countBlocks() + ' blocks. The current data will be replaced (you can Export first to keep a copy).');
   }
 
   // ---------- Wiring ----------
-  TB.bus.on('data:changed', markDirty);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty) save(); });
-  window.addEventListener('focus', checkDisk);
+  const pushNow = () => { if (localPending) saveLocal(); if (meta.dirty) push(); };
+  TB.bus.on('data:changed', markChanged);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pushNow(); });
+  window.addEventListener('pagehide', pushNow);
+  window.addEventListener('online', pushNow);
+  window.addEventListener('focus', check);
   window.addEventListener('beforeunload', (e) => {
-    if (dirty || saving || lastError) { e.preventDefault(); e.returnValue = ''; }
+    // The local file is the only copy in fsaccess mode; elsewhere the cache already holds every saved change.
+    const risky = localPending || (adapter && adapter.kind === 'fsaccess' && (meta.dirty || lastError));
+    if (risky && !readOnly) { e.preventDefault(); e.returnValue = ''; }
   });
 
   TB.storage = {
-    probe, reconnect, createNew, openExisting, importCopy, saveAs,
-    retry: () => { lastError = null; dirty = true; return save(); },
-    exportFile, importReplace, listSnapshots, restoreSnapshot,
-    get fileName() { return handle ? handle.name : ''; },
+    probe, reconnect, createNew, openExisting, importCopy, saveAs, startLocal,
+    retry: () => { lastError = null; if (!adapter.push) { localPending = true; return saveLocal(); } meta.dirty = true; return push(); },
+    exportFile, importReplace, listSnapshots, restoreSnapshot, flush, takeOver, decide,
+    get fileName() { return adapter ? adapter.name : ''; },
+    get readOnly() { return readOnly; },
   };
 })();

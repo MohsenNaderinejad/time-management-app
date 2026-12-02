@@ -16,6 +16,7 @@
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
+<script defer src="../js/db/storage.js"></script>
 </head>
 <body>
 <div id="summary">Running…</div>
@@ -246,6 +247,16 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   test('stats: dayByCategory sorted by minutes', () => {
     eq(TB.stats.dayByCategory([occ(1, 0, 30), occ(2, 0, 90), occ(1, 30, 60)]), [{ category_id: 2, minutes: 90 }, { category_id: 1, minutes: 60 }]);
+  });
+
+  test('sync: decide() covers every row of the table', () => {
+    const d = TB.storage.decide;
+    eq(d({ dirty: false, baseRev: 'a' }, { rev: 'a' }), 'none');
+    eq(d({ dirty: false, baseRev: 'a' }, { rev: 'b' }), 'pull');
+    eq(d({ dirty: true, baseRev: 'a' }, { rev: 'a' }), 'push');
+    eq(d({ dirty: true, baseRev: 'a' }, { rev: 'b' }), 'conflict');
+    eq(d({ dirty: false, baseRev: 'a' }, null), 'gone');
+    eq(d({ dirty: true, baseRev: 'a' }, null), 'gone');
   });
 
   document.getElementById('summary').textContent = (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed';

@@ -8,6 +8,7 @@
   function tx(fn) {
     const db = S.db;
     const outer = depth === 0;
+    if (outer && TB.storage && TB.storage.readOnly) throw new Error('This tab is read-only: Timebox is open in another tab.');
     if (outer) db.exec('BEGIN;');
     depth++;
     try {

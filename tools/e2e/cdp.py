@@ -120,6 +120,16 @@ class CDP:
         self.call("Page.navigate", url=url)
         time.sleep(0.3)
 
+    def new_tab(self, url):
+        """A second page in the same browser (same profile, so same IndexedDB and locks)."""
+        tid = self.call("Target.createTarget", url=url)["targetId"]
+        tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json"))
+        t = object.__new__(CDP)
+        t.port, t.id, t.events = self.port, 0, []
+        t._connect([x for x in tabs if x["id"] == tid][0]["webSocketDebuggerUrl"])
+        t.call("Runtime.enable"); t.call("Page.enable")
+        return t
+
     def mouse(self, typ, x, y, buttons=1, button="left", mods=0, clicks=1):
         self.call("Input.dispatchMouseEvent", type=typ, x=x, y=y, button=button, buttons=buttons, modifiers=mods, clickCount=clicks)
 
