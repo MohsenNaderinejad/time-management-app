@@ -3,7 +3,7 @@
 // FILES and BUILD are written by `python3 tools/stamp-sw.py`: run it after changing any shipped file,
 // or installed apps keep the old code (the e2e suite fails until you do).
 const VERSION = '2.0.0'; // = TB.config.APP_VERSION
-const BUILD = '6a997b79a045';
+const BUILD = 'd1e4d8bc5772';
 const CACHE = 'timebox-' + VERSION + '-' + BUILD;
 const FILES = [
   // <files>

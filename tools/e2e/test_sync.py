@@ -65,6 +65,7 @@ B = device("Phone")
 click_button(B, "Sync with Google Drive")
 B.wait("!document.getElementById('app').hidden", 10)
 T.check("second device pulls the file", "From laptop" in titles(B))
+B.js("TB.config.SYNC_CHECK_MS = 1e9")  # B's own polling would race the scripted scenarios below (e.g. the deleted-file 404)
 
 # ---- offline edit, then online ----
 B.call("Network.emulateNetworkConditions", offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
@@ -93,7 +94,7 @@ T.check("periodic check waits while a dialog is open", not A.js("TB.sqlite.all('
 A.js("document.querySelector('dialog[open]').close('')")
 A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Not under a dialog')", 8)
 T.check("…and pulls once the dialog closes", True)
-A.js("TB.config.SYNC_CHECK_MS = 20000")
+A.js("TB.config.SYNC_CHECK_MS = 4000")
 
 
 # ---- conflicts: both changed ----
