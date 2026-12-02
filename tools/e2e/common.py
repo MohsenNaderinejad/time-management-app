@@ -10,12 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "out"   # screenshots (git-ignored)
 
 _base = None
+_srv = None
+SW_EXTRA = ""  # test_pwa: appended to sw.js to simulate a new version
 
 
 def base_url():
     """Serve the repo on a free localhost port (once per process). The picker stub needs a real
     origin for the Origin Private File System, which file:// does not have."""
-    global _base
+    global _base, _srv
     if _base is None:
         class Quiet(http.server.SimpleHTTPRequestHandler):
             def log_message(self, *args):
@@ -23,13 +25,20 @@ def base_url():
 
             def do_GET(self):
                 if self.path.startswith("/fake-drive/"): return FAKE.handle(self, "GET")
+                if SW_EXTRA and self.path.split("?")[0] == "/sw.js":
+                    body = (ROOT / "sw.js").read_bytes() + SW_EXTRA.encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/javascript")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    return self.wfile.write(body)
                 super().do_GET()
 
             def do_POST(self): FAKE.handle(self, "POST")
             def do_PATCH(self): FAKE.handle(self, "PATCH")
             def do_DELETE(self): FAKE.handle(self, "DELETE")
         handler = functools.partial(Quiet, directory=str(ROOT))
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        srv = _srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         _base = f"http://127.0.0.1:{srv.server_address[1]}/"
     return _base

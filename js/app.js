@@ -49,6 +49,20 @@
     for (const b of document.querySelectorAll('#view-switch button')) b.addEventListener('click', () => st.setView(b.dataset.view));
     TB.bus.emit('app:mounted');
     render();
+    openFromUrl();
+  }
+
+  // Home-screen shortcuts: ?view=day|week|month|today and ?action=add.
+  function openFromUrl() {
+    const q = new URLSearchParams(location.search);
+    const v = q.get('view');
+    if (v === 'today') st.setView('day'); // shortcut: until the Today view exists (step 10)
+    else if (['day', 'week', 'month'].includes(v)) st.setView(v);
+    if (q.get('action') === 'add') {
+      const add = document.getElementById('nav-add');
+      if (add && add.offsetParent) add.click(); else TB.quickaddBar.focus();
+    }
+    if (v || q.has('action')) history.replaceState(null, '', location.pathname); // don't re-run on reload
   }
 
   // shortcut: a sticky toast stands in for a banner; a full banner comes with the redesigned shell.

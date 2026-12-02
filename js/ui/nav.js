@@ -47,7 +47,8 @@
           item('Stats', 'chart', click('btn-stats')),
           item('Categories', 'tag', click('btn-categories')),
           item('Settings', 'settings', click('btn-settings')),
-          item('Help', 'help', click('btn-help'))));
+          item('Help', 'help', click('btn-help')),
+          TB.pwa.canInstall ? item('Install app', 'download', go(() => TB.pwa.install())) : null));
       },
     });
   }
