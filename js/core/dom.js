@@ -16,7 +16,6 @@
             else el.style[p] = v[p];
           }
         } else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
-        else if (k === 'html') el.innerHTML = v; // only used with static, trusted markup (icons)
         else if (v === true) el.setAttribute(k, '');
         else if (k === 'value' || k === 'checked' || k === 'selected') el[k] = v;
         else el.setAttribute(k, v);
