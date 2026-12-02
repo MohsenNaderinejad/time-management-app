@@ -151,6 +151,7 @@ dialog.dlg.wide { --dialog-w: 720px; }
 .pill[data-state="error"] { color: var(--text); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
 .pill[data-state="error"]::before { background: var(--danger); }
 .pill button { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 0; font-size: inherit; }
+.pill .pill-btn { color: inherit; font-weight: inherit; }
 
 kbd, .kbd {
   display: inline-flex; align-items: center; justify-content: center;

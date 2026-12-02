@@ -30,23 +30,6 @@
     requestAnimationFrame(render);
   }
 
-  function renderSavePill(s) {
-    const pill = qs('#save-pill');
-    if (!pill) return;
-    pill.dataset.state = s.state;
-    const text = s.state === 'saving' ? 'Saving…'
-      : s.state === 'saved' ? 'Saved · ' + (s.savedAt ? D.pad2(s.savedAt.getHours()) + ':' + D.pad2(s.savedAt.getMinutes()) : '')
-        : 'Unsaved (error: ' + s.error + ')';
-    pill.title = text + (s.fileName ? ' · ' + s.fileName : '');
-    if (s.state !== 'error') pill.replaceChildren(h('span', { class: 'pill-text' }, text));
-    else {
-      pill.replaceChildren(h('span', { class: 'pill-text' }, text + ' '),
-        s.missing
-          ? h('button', { type: 'button', onclick: () => TB.storage.saveAs().catch(fail) }, 'Save as…')
-          : h('button', { type: 'button', onclick: () => TB.storage.retry() }, 'Retry'));
-    }
-  }
-
   function fail(e) {
     console.error(e);
     TB.toast.show({ text: e.message, error: true });
@@ -66,7 +49,6 @@
     render();
   }
 
-  TB.bus.on('save:status', renderSavePill);
   // shortcut: a sticky toast stands in for a banner; a full banner comes with the redesigned shell.
   TB.bus.on('storage:readonly', () => TB.toast.show({ text: 'Timebox is open in another tab. This tab is read-only.', ms: 864e5, action: { label: 'Use this tab instead', run: () => TB.storage.takeOver() } }));
   TB.bus.on('db:ready', () => { st.load(); mount(); });
@@ -83,11 +65,6 @@
     } catch (e) {
       console.error(e);
       qs('#onboarding').replaceChildren(h('div', { class: 'onboarding-card' }, h('h1', null, 'Timebox could not start'), h('div', { class: 'onboarding-msg' }, 'SQLite failed to load: ' + e.message)));
-      return;
-    }
-    if (!window.showSaveFilePicker) {
-      qs('#onboarding').replaceChildren(h('div', { class: 'onboarding-card' }, h('h1', null, 'Use Chrome or Edge'),
-        h('p', { class: 'muted' }, 'Timebox saves to a real file with the File System Access API, which this browser does not support.')));
       return;
     }
     TB.onboarding.start();

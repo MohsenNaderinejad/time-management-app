@@ -1,13 +1,17 @@
 """Onboarding + file persistence: create, autosave, reopen, conflict dialog, missing and invalid files."""
 import time
-from common import CDP, PICKER_STUB, Checks, app_url
+from common import CDP, PICKER_STUB, Checks, app_url, open_fs_panel
 
 T = Checks("persistence")
 c = CDP()
 c.call("Page.addScriptToEvaluateOnNewDocument", source=PICKER_STUB)
 c.goto(app_url())
 c.wait("document.querySelector('.onboarding-card button')", 15)
-labels = c.js("[...document.querySelectorAll('.onboarding-card button')].map(b=>b.textContent)")
+labels = c.js("[...document.querySelectorAll('.onboarding-card .onboarding-choice strong')].map(b=>b.textContent)")
+T.check("onboarding: Drive / this device / local file", labels == ["Sync with Google Drive", "Keep it on this device only", "Use a local file"], labels)
+T.check("onboarding: Drive not configured → disabled with a hint", c.js("document.querySelector('.onboarding-choice').disabled") and "README" in c.js("document.querySelector('.onboarding-choice').textContent"))
+open_fs_panel(c)
+labels = c.js("[...document.querySelectorAll('.onboarding-card .onboarding-actions button')].map(b=>b.textContent)")
 T.check("onboarding: create / open / import buttons", labels == ["Create new database", "Open existing database", "Import a copy…"], labels)
 
 c.js("[...document.querySelectorAll('.onboarding-card button')].find(b=>b.textContent.includes('Create')).click()")

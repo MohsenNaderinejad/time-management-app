@@ -1,6 +1,6 @@
 // Storage orchestrator: the open DB lives in memory, is saved to the IndexedDB cache ~800 ms after a change
 // (crash-safe local save) and pushed to the adapter's remote copy after adapter.pushDelay.
-// Adapters: TB.adapters.fsaccess | local (| gdrive). One writer tab per device (Web Locks).
+// Adapters: TB.adapters.fsaccess | local | gdrive. One writer tab per device (Web Locks).
 // Emits: db:ready (first DB of the session), db:replaced (DB swapped), save:status, storage:readonly, toast.
 (function () {
   'use strict';
@@ -11,7 +11,7 @@
   const SNAPSHOT_KEEP = 7;
 
   let adapter = null;
-  let meta = {};              // { mode, fileName, baseRev, dirty, lastPushAt, lastPullAt }
+  let meta = {};              // { mode, fileId, fileName, baseRev, dirty, lastPushAt, lastPullAt }
   let writes = 0;             // bumped by every change; a push clears dirty only if no change happened meanwhile
   let localTimer = null;
   let pushTimer = null;
@@ -48,6 +48,9 @@
   function gone() {
     return Object.assign(new Error('File moved or deleted'), { name: 'NotFoundError' });
   }
+  // Offline / Drive hiccups: retried on the next trigger, never a reason to stop checking.
+  const transient = (e) => e && (e.name === 'OfflineError' || e.name === 'SyncError');
+  const quiet = (e) => transient(e) || (e && e.name === 'AuthError');
 
   // Validates and migrates bytes into a new connection (not yet current).
   function loadValidated(bytes) {
@@ -66,14 +69,14 @@
     let state = 'saved';
     if (lastError) state = 'error';
     else if (localPending || pushing || (meta.dirty && adapter && adapter.push)) state = 'saving';
-    TB.bus.emit('save:status', { state, savedAt, mode: adapter && adapter.kind, readOnly, error: lastError && lastError.message, missing: lastError && lastError.name === 'NotFoundError', fileName: adapter && adapter.name });
+    TB.bus.emit('save:status', { state, savedAt, mode: adapter && adapter.kind, readOnly, dirty: !!meta.dirty, pushing, localPending, errorName: lastError && lastError.name, error: lastError && lastError.message, missing: lastError && lastError.name === 'NotFoundError', fileName: adapter && adapter.name });
   }
 
   // Makes db current. First time emits db:ready, after that db:replaced.
   function activate(db, ad, rev, dirty) {
     TB.sqlite.use(db);
     adapter = ad;
-    meta = Object.assign({}, meta, { mode: ad.kind, fileName: ad.name, baseRev: rev, dirty: !!dirty });
+    meta = Object.assign({}, meta, { mode: ad.kind, fileId: ad.fileId || null, fileName: ad.name, baseRev: rev, dirty: !!dirty });
     lastError = null;
     savedAt = new Date();
     status();
@@ -101,12 +104,35 @@
     }
     const bytes = await C.get('state', 'bytes');
     if (!bytes || !A[mode]) return { state: 'none' };
+    if (mode === 'gdrive') A.gdrive.use({ id: meta.fileId, name: meta.fileName });
     // Open the cached copy right away (instant, offline); syncing happens afterwards.
     const { db, migrated } = loadValidated(bytes);
     activate(db, A[mode], meta.baseRev, meta.dirty);
     if (migrated) markChanged();
+    if (adapter.head) background();
     return { state: 'ready' };
   }
+
+  // Connect without a gesture; without a token the app keeps running from the cache ("Sync paused · Tap to connect").
+  async function background() {
+    const r = await adapter.connect(false);
+    if (r.state === 'ready') return sync();
+    lastError = r.state === 'prompt' ? Object.assign(new Error('Tap to connect'), { name: 'AuthError' }) : new Error(r.message);
+    status();
+  }
+
+  // The sync pill / "Sync now": sign in again if needed (this is the user gesture), then sync.
+  async function syncNow() {
+    if (!adapter || !adapter.head) return;
+    if (adapter.connect && !adapter.connected) {
+      const r = await adapter.connect(true);
+      if (r.state !== 'ready') { lastError = Object.assign(new Error(r.message || 'Tap to connect'), { name: 'AuthError' }); status(); return; }
+    }
+    if (lastError && lastError.name !== 'NotFoundError') lastError = null;
+    status();
+    return sync();
+  }
+  function sync() { return meta.dirty ? push() : check(); }
 
   // Needs a user gesture (button click), never call on load.
   async function reconnect() {
@@ -185,14 +211,41 @@
     return true;
   }
 
-  // 'local' mode: a fresh database kept only in this browser.
-  async function startLocal() {
-    const db = TB.sqlite.load();
-    TB.schema.migrate(db);
-    TB.schema.seed(db);
+  // 'local' mode: a database kept only in this browser. Fresh, or from a backup .sqlite (File).
+  async function startLocal(file) {
+    let db;
+    if (file) db = loadValidated(new Uint8Array(await file.arrayBuffer())).db;
+    else { db = TB.sqlite.load(); TB.schema.migrate(db); TB.schema.seed(db); }
     activate(db, A.local, null);
     await persist();
     return true;
+  }
+
+  // ---------- gdrive entry points ----------
+  // Sign in (needs a tap), then find Timebox/timebox.sqlite.
+  // → { state: 'ready' | 'drive-empty' | 'drive-pick', files? } | { state: 'error', message }
+  async function startDrive() {
+    const r = await A.gdrive.connect(true);
+    if (r.state !== 'ready') return r.state === 'prompt' ? { state: 'error', message: 'Google sign-in needs a tap.' } : r;
+    const files = await A.gdrive.find();
+    if (files.length === 0) return { state: 'drive-empty' };
+    if (files.length === 1) return openDrive(files[0]);
+    return { state: 'drive-pick', files }; // never guess between several
+  }
+  function openDrive(f) {
+    A.gdrive.use(f);
+    return openRemote(A.gdrive);
+  }
+  // Create the Drive file from a fresh database, or from an uploaded .sqlite (File).
+  async function createInDrive(file) {
+    let db;
+    if (file) db = loadValidated(new Uint8Array(await file.arrayBuffer())).db;
+    else { db = TB.sqlite.load(); TB.schema.migrate(db); TB.schema.seed(db); }
+    let r;
+    try { r = await A.gdrive.create(TB.sqlite.exportBytes(db)); } catch (e) { db.close(); throw e; }
+    activate(db, A.gdrive, r.rev);
+    await persist();
+    return { state: 'ready' };
   }
 
   // ---------- Save path ----------
@@ -236,11 +289,17 @@
     pushing = true;
     again = false;
     status();
+    // Lets the other device's conflict dialog say who wrote last. This write is part of the push, not a new change.
+    if (adapter.recordsWriter) TB.repo.setSettings({ last_writer: TB.device.label, last_write_at: D.stamp() });
     const w = writes;
     try {
       if (localPending) await saveLocal(); // the cache is never behind the remote
       const r = await adapter.push(TB.sqlite.exportBytes(), meta.baseRev);
-      if (r.gone) throw gone();
+      if (r.gone) {
+        pushing = false;
+        await resolveGone();
+        return;
+      }
       if (r.conflict) {
         pushing = false;
         await resolveConflict(r.rev);
@@ -254,7 +313,7 @@
       await C.put('state', 'meta', Object.assign({}, meta));
     } catch (e) {
       lastError = e;
-      console.error('[TB.storage] save failed', e.name, e.message);
+      if (!quiet(e)) console.error('[TB.storage] save failed', e.name, e.message);
     } finally {
       pushing = false;
       status();
@@ -267,7 +326,11 @@
     const choice = await adapter.conflict();
     if (choice === 'theirs') {
       meta.dirty = false;
-      await pullAndActivate('Reloaded from disk. Your unsaved changes were discarded.');
+      await pullAndActivate(adapter.discardedText || 'Reloaded from disk. Your unsaved changes were discarded.');
+    } else if (choice === 'both') {
+      await adapter.pushCopy(TB.sqlite.exportBytes());
+      meta.dirty = false;
+      await pullAndActivate("Kept both: this device's version is saved as a conflict copy in Drive.");
     } else if (choice === 'mine') {
       meta.baseRev = remoteRev; // overwrite exactly the version the human saw
       await push();
@@ -275,6 +338,25 @@
       await saveAs('-copy');
     } else {
       lastError = new Error('file changed on disk');
+      status();
+    }
+  }
+
+  // The remote file was deleted or trashed (gdrive asks; fsaccess shows the v1 error with "Save as…").
+  async function resolveGone() {
+    if (!adapter.gone) { lastError = gone(); status(); return; }
+    const choice = await adapter.gone();
+    if (choice === 'recreate') {
+      const w = writes;
+      const r = await adapter.create(TB.sqlite.exportBytes());
+      meta = Object.assign(meta, { fileId: adapter.fileId, fileName: adapter.name, baseRev: r.rev, dirty: writes !== w });
+      lastError = null;
+      await C.put('state', 'meta', Object.assign({}, meta));
+      status();
+    } else if (choice === 'pick') {
+      TB.onboarding.show({ state: 'drive-pick', files: await adapter.find() });
+    } else {
+      lastError = gone();
       status();
     }
   }
@@ -296,15 +378,18 @@
 
   // Picks up changes made elsewhere when nothing local is pending.
   async function check() {
-    if (!adapter || !adapter.head || meta.dirty || pushing || lastError || readOnly) return;
+    if (!adapter || !adapter.head || meta.dirty || pushing || readOnly) return;
+    if (lastError && !transient(lastError)) return;
     try {
       const hd = await adapter.head();
       if (meta.dirty || pushing) return;
+      if (lastError) { lastError = null; status(); }
       const d = decide(meta, hd);
       if (d === 'pull') await pullAndActivate(adapter.pulledText);
-      else if (d === 'gone') { lastError = gone(); status(); }
+      else if (d === 'gone') await resolveGone();
     } catch (e) {
-      lastError = e;
+      lastError = e.name === 'NotFoundError' ? gone() : e;
+      if (!quiet(e)) console.warn('[TB.storage] check failed', e.name, e.message);
       status();
     }
   }
@@ -401,8 +486,9 @@
   TB.bus.on('data:changed', markChanged);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pushNow(); });
   window.addEventListener('pagehide', pushNow);
-  window.addEventListener('online', pushNow);
+  window.addEventListener('online', () => { if (adapter && adapter.head) sync(); });
   window.addEventListener('focus', check);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   window.addEventListener('beforeunload', (e) => {
     // The local file is the only copy in fsaccess mode; elsewhere the cache already holds every saved change.
     const risky = localPending || (adapter && adapter.kind === 'fsaccess' && (meta.dirty || lastError));
@@ -410,10 +496,12 @@
   });
 
   TB.storage = {
-    probe, reconnect, createNew, openExisting, importCopy, saveAs, startLocal,
+    probe, reconnect, createNew, openExisting, importCopy, saveAs, startLocal, startDrive, openDrive, createInDrive, syncNow,
     retry: () => { lastError = null; if (!adapter.push) { localPending = true; return saveLocal(); } meta.dirty = true; return push(); },
     exportFile, importReplace, listSnapshots, restoreSnapshot, flush, takeOver, decide,
     get fileName() { return adapter ? adapter.name : ''; },
+    get mode() { return adapter ? adapter.kind : null; },
+    get label() { return adapter ? adapter.label() : ''; },
     get readOnly() { return readOnly; },
   };
 })();

@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cdp import CDP, PICKER_STUB  # noqa: E402
+from fake_drive import FAKE  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent / "out"   # screenshots (git-ignored)
@@ -19,6 +20,14 @@ def base_url():
         class Quiet(http.server.SimpleHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_GET(self):
+                if self.path.startswith("/fake-drive/"): return FAKE.handle(self, "GET")
+                super().do_GET()
+
+            def do_POST(self): FAKE.handle(self, "POST")
+            def do_PATCH(self): FAKE.handle(self, "PATCH")
+            def do_DELETE(self): FAKE.handle(self, "DELETE")
         handler = functools.partial(Quiet, directory=str(ROOT))
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -50,12 +59,23 @@ SEED = r"""
 """
 
 
+def click_button(c, text):
+    c.js(f"[...document.querySelectorAll('.onboarding-card button')].find(b=>b.textContent.includes({text!r})).click()")
+
+
+def open_fs_panel(c):
+    """Onboarding → 'Use a local file' (the v1 create/open/import flow)."""
+    c.wait("document.querySelector('.onboarding-card button')", 15)
+    click_button(c, "Use a local file")
+    c.wait("[...document.querySelectorAll('.onboarding-card button')].some(b=>b.textContent.includes('Create new database'))", 5)
+
+
 def boot(seed=True, width=1400, height=900, theme=None):
     """Open the app with stubbed file pickers, create a fresh DB, optionally seed demo data."""
     c = CDP(width=width, height=height)
     c.call("Page.addScriptToEvaluateOnNewDocument", source=PICKER_STUB)
     c.goto(app_url())
-    c.wait("document.querySelector('.onboarding-card button')", 15)
+    open_fs_panel(c)
     c.js("[...document.querySelectorAll('.onboarding-card button')].find(b=>b.textContent.includes('Create')).click()")
     c.wait("!document.getElementById('app').hidden")
     if seed:

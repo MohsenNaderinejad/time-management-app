@@ -40,9 +40,9 @@
   const CAT_COLS = ['id', 'name', 'slug', 'color', 'sort_order', 'archived', 'created_at'];
 
   // ---------- Settings ----------
-  function getSettings() {
+  function getSettings(db) {
     const out = Object.assign({}, TB.schema.SETTINGS_DEFAULTS);
-    for (const r of S.all('SELECT key, value FROM settings')) {
+    for (const r of S.all('SELECT key, value FROM settings', null, db)) {
       try { out[r.key] = JSON.parse(r.value); } catch (_) { /* keep default for a corrupt value */ }
     }
     return out;

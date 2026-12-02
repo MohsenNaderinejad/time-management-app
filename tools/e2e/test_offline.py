@@ -7,7 +7,7 @@ c.call("Network.enable")
 c.call("Network.emulateNetworkConditions", offline=True, latency=0, downloadThroughput=-1, uploadThroughput=-1)
 c.goto((ROOT / "index.html").as_uri())
 c.wait("document.querySelector('.onboarding-card button')", 15)
-T.check("onboarding renders on file:// offline", c.js("document.querySelectorAll('.onboarding-card button').length") == 3)
+T.check("onboarding renders on file:// offline", c.js("document.querySelectorAll('.onboarding-card .onboarding-choice').length") == 3)
 T.check("sql.js starts from the embedded base64 WASM", c.js("TB.sqlite.load().exec('select sqlite_version()')[0].values[0][0]").startswith("3."))
 T.check("file pickers available (Chrome/Edge)", c.js("typeof showSaveFilePicker === 'function'"))
 reqs = [e["params"]["request"]["url"] for e in c.events if e.get("method") == "Network.requestWillBeSent"]

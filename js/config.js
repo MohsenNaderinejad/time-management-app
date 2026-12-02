@@ -1,0 +1,10 @@
+// Public configuration. This repo is public: never put a secret, API key or token here.
+// The OAuth Client ID is public by design (README → "Set up Drive sync").
+(function () {
+  'use strict';
+  TB.config = Object.assign({
+    GOOGLE_CLIENT_ID: '',
+    APP_VERSION: '2.0.0',
+    DRIVE_BASE: 'https://www.googleapis.com',
+  }, window.TB_TEST_CONFIG); // e2e points DRIVE_BASE at a fake Drive
+})();
