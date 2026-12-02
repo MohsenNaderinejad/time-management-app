@@ -105,16 +105,6 @@
   dialog.dlg.sheet .settings-grid { grid-template-columns: 1fr; }
   dialog.dlg.sheet .btn-row { flex-wrap: wrap; }
 
-  /* ⋯ menu */
-  .menu-list { display: flex; flex-direction: column; padding-bottom: var(--space-4); }
-  .menu-label { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-12); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
-  .menu-item {
-    display: flex; align-items: center; gap: var(--space-3);
-    min-height: 48px; padding: 0 var(--space-2);
-    border: 0; border-radius: var(--radius-md); background: none; text-align: left; font-size: var(--fs-16);
-  }
-  .menu-item[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-
   /* ---- Calendar ---- */
   .cal-dayhead { padding: var(--space-1); }
   .cal-dayhead .meta, .outside-chip { display: none; }
@@ -138,3 +128,38 @@
 }
 
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+
+/* ---------- Menus and the block action sheet (any touch device, tablets too) ---------- */
+.menu-list { display: flex; flex-direction: column; padding-bottom: var(--space-4); }
+.menu-label { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-12); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.menu-item {
+  display: flex; align-items: center; gap: var(--space-3);
+  min-height: 48px; padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-md); background: none; text-align: left; font-size: var(--fs-16);
+}
+.menu-item:active { background: var(--surface-2); }
+.menu-item[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.menu-item.is-danger { color: var(--danger); }
+.menu-note { margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: color-mix(in srgb, var(--warning) 14%, var(--surface)); font-size: var(--fs-13); }
+.menu-list > p.muted { margin-bottom: var(--space-2); }
+
+/* ---------- Touch on the time grid ---------- */
+@media (pointer: coarse) {
+  /* Fingers scroll the grid; a 400 ms hold starts a drag (drag.js). */
+  .cal-col, .block, .task, .cal-head, .month-head { touch-action: pan-y; -webkit-touch-callout: none; }
+  .block-handle { display: none; touch-action: none; }
+  .block.is-selected { overflow: visible; }
+  .block.is-selected .block-handle { display: block; left: 50%; right: auto; width: 44px; height: 44px; transform: translateX(-50%); z-index: 4; }
+  .block.is-selected .block-handle.top { top: -22px; }
+  .block.is-selected .block-handle.bottom { bottom: -22px; }
+  .block.is-selected .block-handle::after {
+    content: ""; position: absolute; inset: 10px; border-radius: 50%;
+    background: var(--surface); border: 2px solid var(--block-selected); box-shadow: var(--shadow-1);
+  }
+  .block:hover { transform: none; }
+}
+.drag-cancel {
+  position: fixed; z-index: 70; left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + var(--space-3));
+  min-height: 44px; padding: 0 var(--space-5); border-radius: var(--radius-pill); box-shadow: var(--shadow-2);
+}

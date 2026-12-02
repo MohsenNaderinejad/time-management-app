@@ -37,6 +37,17 @@
     return (hi - lo) - unionMinutes(dayOccs.filter((o) => o.status !== 'cancelled'), lo, hi);
   }
 
+  // Earliest slot-aligned start ≥ from where [s, s + dur) hits no block and fits in [lo, hi); null if none.
+  function nextFree(dayOccs, from, dur, lo, hi, slot) {
+    const iv = dayOccs.filter((o) => o.status !== 'cancelled').map((o) => [o.start_min, o.end_min]).sort((a, b) => a[0] - b[0]);
+    let s = Math.ceil(Math.max(lo, from) / slot) * slot;
+    for (const [a, b] of iv) {
+      if (s + dur <= a) break;            // fits before this block (later ones start even later)
+      if (b > s) s = Math.ceil(b / slot) * slot;
+    }
+    return s + dur <= hi ? s : null;
+  }
+
   // Any overlapping pair among one day's occurrences.
   function hasOverlap(dayOccs) {
     const s = dayOccs.filter((o) => o.status !== 'cancelled').slice().sort((a, b) => a.start_min - b.start_min);
@@ -52,5 +63,5 @@
     return [...m.entries()].map(([category_id, minutes]) => ({ category_id, minutes })).sort((a, b) => b.minutes - a.minutes);
   }
 
-  TB.stats = { weekStats, unionMinutes, freeMinutes, hasOverlap, dayByCategory };
+  TB.stats = { weekStats, unionMinutes, freeMinutes, nextFree, hasOverlap, dayByCategory };
 })();

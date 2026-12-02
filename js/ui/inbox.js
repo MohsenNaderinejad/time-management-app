@@ -44,7 +44,7 @@
       type: 'checkbox', checked: done, 'aria-label': (done ? 'Reopen ' : 'Mark done: ') + t.title, style: { marginTop: '2px' },
       onchange: (e) => R.updateTask(t.id, { status: e.target.checked ? 'done' : (R.taskHasBlocks(t.id) ? 'scheduled' : 'open') }),
     }),
-    h('div', { class: 'task-main', ondblclick: () => edit(t) },
+    h('div', { class: 'task-main', ondblclick: () => edit(t), onclick: () => { if (TB.touch.lastType === 'touch') edit(t); } },
       h('div', { class: 'task-title' }, t.title),
       t.notes ? h('div', { class: 'task-desc' }, t.notes) : null,
       h('div', { class: 'task-meta' },
@@ -59,13 +59,18 @@
       h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm btn-danger', 'aria-label': 'Delete ' + t.title, title: 'Delete', onclick: () => del(t) }, icon('trash'))));
   }
 
-  // Prefill a block at the next free-looking slot: now (rounded up) if the anchor is today, else 09:00.
+  // Prefill a block at the next free slot (from now if the day is today), looking up to two weeks ahead.
   function schedule(t) {
     const s = st.settings;
     const dur = t.estimate_min || s.default_block_min;
-    const date = st.view === 'month' ? D.today() : st.anchor;
-    let start = date === D.today() ? Math.ceil(D.nowMin() / s.slot_min) * s.slot_min : 9 * 60;
-    start = Math.min(Math.max(start, s.day_start_hour * 60), 1440 - dur);
+    const today = D.today();
+    let date = st.view === 'month' || st.anchor < today ? today : st.anchor;
+    let start = null;
+    for (let i = 0; i < 14 && start === null; i++, date = D.addDays(date, 1)) {
+      start = TB.stats.nextFree(st.occurrences(date, date), date === today ? D.nowMin() : 0, dur, s.day_start_hour * 60, s.day_end_hour * 60, s.slot_min);
+      if (start !== null) break;
+    }
+    if (start === null) { date = st.anchor; start = Math.min(s.day_start_hour * 60, 1440 - dur); } // no gap: let the human pick
     TB.blocks.openNew({ date, start_min: start, end_min: Math.min(start + dur, 1440), title: t.title, category_id: t.category_id, notes: t.notes, task_id: t.id });
   }
 

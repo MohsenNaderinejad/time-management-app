@@ -6,6 +6,7 @@
   const D = TB.dates;
   const st = TB.state;
   const THRESHOLD = 4;
+  const TOUCH_SLOP = 8, HOLD_MS = 400; // touch: hold still 400 ms to drag, else it's a scroll or a tap
   const EDGE = 32; // px from the scroll edge that starts auto-scroll
 
   let drag = null;
@@ -53,21 +54,23 @@
   // ---------- pointerdown ----------
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || drag || document.querySelector('dialog[open]')) return;
+    const touch = e.pointerType === 'touch';
     const task = e.target.closest('.task[data-task-id]');
-    if (task && !e.target.closest('button, input, select, a')) return begin(e, task, 'task');
+    if (task && !e.target.closest('button, input, select, a')) return touch ? undefined : begin(e, task, 'task'); // phone: Schedule button
     const blockEl = e.target.closest('.cal-col .block:not(.is-ghost)');
     if (blockEl) {
       const occ = st.lastOccs.get(blockEl.dataset.key);
       if (!occ) return;
-      st.select(occ.key);
       const handle = e.target.closest('[data-handle]');
-      return begin(e, blockEl, handle ? 'resize-' + handle.dataset.handle : 'move', occ);
+      const resize = handle && (!touch || st.selected === occ.key); // touch: handles only on the selected block, no hold
+      if (!touch) st.select(occ.key);
+      return begin(e, blockEl, resize ? 'resize-' + handle.dataset.handle : 'move', occ, touch && !resize);
     }
     const col = e.target.closest('.cal-col');
-    if (col) begin(e, col, 'create');
+    if (col) begin(e, col, 'create', null, touch);
   });
 
-  function begin(e, el, mode, occ) {
+  function begin(e, el, mode, occ, hold) {
     const g = TB.grid.geometry();
     drag = { mode, el, occ, g, x0: e.clientX, y0: e.clientY, pid: e.pointerId, active: false };
     if (mode === 'create') {
@@ -82,28 +85,71 @@
       if (!drag.task) { drag = null; return; }
     }
     drag.cap = document.getElementById('app');
+    if (e.pointerType === 'touch') {
+      drag.touch = true;
+      drag.held = !hold;
+      if (hold) {
+        const d = drag;
+        d.timer = setTimeout(() => {
+          if (drag !== d) return;
+          d.held = true;
+          if (navigator.vibrate) navigator.vibrate(10);
+          activate();
+        }, HOLD_MS);
+      }
+    }
   }
+
+  function activate() {
+    drag.active = true;
+    // Capture only once it is a real drag (plain clicks keep their dblclick target), and on the
+    // app shell: a block re-parented across day columns would otherwise lose the capture.
+    try { drag.cap.setPointerCapture(drag.pid); } catch (_) { /* pointer already gone */ }
+    if (drag.mode === 'move' || drag.mode.startsWith('resize')) {
+      st.select(drag.occ.key);
+      drag.el.classList.add('is-dragging');
+      drag.el.style.setProperty('--x', 0);
+      drag.el.style.setProperty('--w', 1);
+    }
+    if (drag.mode === 'task') {
+      drag.el.classList.add('is-dragging');
+      const c = st.cat(drag.task.category_id);
+      drag.floater = h('div', { class: 'drag-ghost', style: { '--cat': c ? c.color : null } }, drag.task.title);
+      document.body.append(drag.floater);
+    }
+    if (drag.touch) {
+      if (drag.mode === 'create') {
+        const s = Math.min(drag.anchor, drag.g.dayEnd - drag.g.slot);
+        drag.cur = { date: drag.col.dataset.date, start_min: s, end_min: s + drag.g.slot };
+        ghost(drag.col, s, s + drag.g.slot, drag.g, 'New block');
+      }
+      // A second finger can't press Esc: give it a button. pointerdown so it wins over the drag.
+      drag.cancelBtn = h('button', { type: 'button', class: 'btn drag-cancel', onpointerdown: (ev) => { ev.stopPropagation(); cancel(); } }, 'Cancel');
+      document.body.append(drag.cancelBtn);
+    }
+  }
+  function cleanup(d) {
+    clearTimeout(d.timer);
+    if (d.cancelBtn) d.cancelBtn.remove();
+  }
+
+  // Touch: while a hold-drag runs, the finger must not scroll the page (touch-action is fixed at
+  // pointerdown, so block the scroll here instead). Also no long-press context menu.
+  document.addEventListener('touchmove', (e) => { if (drag && drag.touch && drag.held) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (e) => { if (drag && drag.touch) e.preventDefault(); });
+  let eatClick = false; // a tap that opened a sheet must not also click whatever the sheet put under the finger
+  document.addEventListener('touchend', (e) => { if (eatClick) { eatClick = false; e.preventDefault(); } }, { passive: false });
 
   // ---------- pointermove ----------
   document.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.pid) return;
+    if (drag.touch && !drag.held) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > TOUCH_SLOP) { cleanup(drag); drag = null; } // a scroll
+      return;
+    }
     if (!drag.active) {
       if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < THRESHOLD) return;
-      drag.active = true;
-      // Capture only once it is a real drag (plain clicks keep their dblclick target), and on the
-      // app shell: a block re-parented across day columns would otherwise lose the capture.
-      try { drag.cap.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
-      if (drag.mode === 'move' || drag.mode.startsWith('resize')) {
-        drag.el.classList.add('is-dragging');
-        drag.el.style.setProperty('--x', 0);
-        drag.el.style.setProperty('--w', 1);
-      }
-      if (drag.mode === 'task') {
-        drag.el.classList.add('is-dragging');
-        const c = st.cat(drag.task.category_id);
-        drag.floater = h('div', { class: 'drag-ghost', style: { '--cat': c ? c.color : null } }, drag.task.title);
-        document.body.append(drag.floater);
-      }
+      activate();
     }
     e.preventDefault();
     autoScroll(e.clientY);
@@ -150,8 +196,10 @@
     if (!drag || e.pointerId !== drag.pid) return;
     const d = drag;
     drag = null;
+    cleanup(d);
     try { d.cap.releasePointerCapture(d.pid); } catch (_) { /* already released */ }
     if (!d.active) {
+      if (d.touch) return tap(d);
       if (d.mode === 'create') st.select(null); // plain click on empty grid
       return;
     }
@@ -169,10 +217,22 @@
     }
   });
 
+  // Touch tap: block → action sheet; empty grid → new block at that day and time.
+  function tap(d) {
+    eatClick = true;
+    setTimeout(() => { eatClick = false; }, 500); // touchend follows pointerup at once; never eat a later tap
+    if (d.occ) { st.select(d.occ.key); TB.touch.actions(d.occ); return; }
+    if (d.mode !== 'create') return;
+    st.select(null);
+    const s = Math.min(d.anchor, d.g.dayEnd - d.g.slot);
+    TB.blocks.openNew({ date: d.col.dataset.date, start_min: s, end_min: Math.min(s + st.settings.default_block_min, 1440) });
+  }
+
   function cancel() {
     if (!drag) return false;
     const d = drag;
     drag = null;
+    cleanup(d);
     try { d.cap.releasePointerCapture(d.pid); } catch (_) { /* already released */ }
     clearGhosts();
     if (d.el) d.el.classList.remove('is-dragging');
@@ -180,7 +240,8 @@
     return true;
   }
   document.addEventListener('pointercancel', cancel);
-  document.addEventListener('lostpointercapture', (e) => { if (drag && drag.active && e.pointerId === drag.pid) cancel(); });
+  // Only our own capture counts: touch starts with an implicit capture on the touched element, which is lost when we move it to the app shell.
+  document.addEventListener('lostpointercapture', (e) => { if (drag && drag.active && e.pointerId === drag.pid && e.target === drag.cap) cancel(); });
 
   // Esc during any drag restores the original (capture phase, before other Esc handlers).
   document.addEventListener('keydown', (e) => {

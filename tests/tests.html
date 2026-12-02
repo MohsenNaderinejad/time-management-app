@@ -286,6 +286,16 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(D.monthLabel('2026-12-03'), 'December 2026');
   });
 
+  test('nextFree: first gap that fits, slot-aligned, skips overlaps', () => {
+    const b = (s, e, status) => ({ start_min: s, end_min: e, status: status || 'planned' });
+    const day = [b(540, 600), b(570, 660), b(720, 780), b(600, 1000, 'cancelled')];
+    eq(TB.stats.nextFree(day, 0, 60, 480, 1440, 15), 480);     // before everything
+    eq(TB.stats.nextFree(day, 500, 60, 480, 1440, 15), 660);   // 09:00–11:00 busy (merged), 11:00–12:00 fits
+    eq(TB.stats.nextFree(day, 500, 90, 480, 1440, 15), 780);   // 60 min gap too small → after 13:00
+    eq(TB.stats.nextFree(day, 661, 30, 480, 1440, 15), 675);   // rounds up to the slot
+    eq(TB.stats.nextFree(day, 1400, 60, 480, 1440, 15), null); // no room before the day ends
+  });
+
   document.getElementById('summary').textContent = (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed';
   document.getElementById('summary').className = fail ? 'fail' : 'pass';
   document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + (pass + fail);
