@@ -225,7 +225,7 @@
     if (d.mode !== 'create') return;
     st.select(null);
     const s = Math.min(d.anchor, d.g.dayEnd - d.g.slot);
-    TB.blocks.openNew({ date: d.col.dataset.date, start_min: s, end_min: Math.min(s + st.settings.default_block_min, 1440) });
+    TB.blocks.openNew({ date: d.col.dataset.date, start_min: s, end_min: Math.min(s + st.settings.default_block_min, 1440), touchHint: true });
   }
 
   function cancel() {

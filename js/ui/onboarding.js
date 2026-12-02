@@ -43,6 +43,7 @@
           () => run(() => TB.storage.startDrive()), { primary: true, icon: 'link', disabled: !drive.configured() }),
         choice('Keep it on this device only', 'No account. Nothing leaves this browser. You can switch to Drive later.', () => run(() => TB.storage.startLocal()), { icon: 'download' }),
         TB.adapters.fsaccess.available() ? choice('Use a local file', 'Desktop Chrome or Edge: one .sqlite file you pick (v1 mode).', () => render({ panel: 'fs' }), { icon: 'file' }) : null),
+      drive.configured() ? h('p', { class: 'onboarding-foot' }, 'Already using a .sqlite file on your laptop? Open Timebox there first and choose Settings → "Switch to Google Drive sync". This app can only see Drive files it made itself, so it can\'t find the laptop\'s file on its own.') : null,
       h('button', { class: 'onboarding-link', type: 'button', onclick: () => backup.click() }, 'Import a backup (.sqlite)'),
       backup,
     ];

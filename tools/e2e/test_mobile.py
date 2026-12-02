@@ -93,6 +93,7 @@ fmt = lambda m: "%02d:%02d" % (m // 60, m % 60)
 
 gesture(X, ypos(FREE + 30), steps=1, dur=0.01)
 T.check("touch: tap empty grid → new block at that time", dlg_open() and c.js("document.getElementById('bd-start').value") == fmt(FREE + 30), c.js("document.getElementById('bd-start')?.value"))
+T.check("touch: the tap sheet explains press-and-hold", c.js("!!document.getElementById('bd-touch-hint')"))
 close_dlg()
 
 top0 = c.js("document.querySelector('.cal-scroll').scrollTop")
@@ -103,7 +104,13 @@ T.check("touch: the grid actually scrolled", c.js("document.querySelector('.cal-
 time.sleep(1.2)  # let the fling settle
 c.js(f"document.querySelector('.cal-scroll').scrollTop = ({FREE} - {G['dayStart']}) * {G['ppm']} - 80"); time.sleep(0.2)
 
-gesture(X, ypos(FREE + 60) + 3, dy=60 * G["ppm"], hold=0.55, end=False)  # away from the block above: touch targeting snaps to it
+# A real finger wobbles a few px while holding: that must not count as a scroll.
+y0 = ypos(FREE + 60) + 3
+touch("touchStart", X, y0)
+for j in (2, -2, 3, 1): time.sleep(0.12); touch("touchMove", X + j, y0 + j)
+time.sleep(0.15)
+for i in range(1, 9): touch("touchMove", X, y0 + 60 * G["ppm"] * i / 8); time.sleep(0.02)
+time.sleep(0.3)
 T.check("touch: hold then drag shows a ghost and a Cancel button", c.js("!!document.querySelector('.block.is-ghost') && !!document.querySelector('.drag-cancel')"))
 touch("touchEnd"); time.sleep(0.3)
 T.check("touch: hold-drag opens the new block with the dragged range", dlg_open() and c.js("document.getElementById('bd-start').value") == fmt(FREE + 60) and c.js("document.getElementById('bd-end').value") == fmt(FREE + 120),

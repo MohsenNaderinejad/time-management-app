@@ -147,6 +147,7 @@
 @media (pointer: coarse) {
   /* Fingers scroll the grid; a 400 ms hold starts a drag (drag.js). */
   .cal-col, .block, .task, .cal-head, .month-head { touch-action: pan-y; -webkit-touch-callout: none; }
+  .cal { -webkit-user-select: none; user-select: none; } /* a long-press must not start a text selection (Android cancels the touch) */
   .block-handle { display: none; touch-action: none; }
   .block.is-selected { overflow: visible; }
   .block.is-selected .block-handle { display: block; left: 50%; right: auto; width: 44px; height: 44px; transform: translateX(-50%); z-index: 4; }

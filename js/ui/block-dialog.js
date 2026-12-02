@@ -127,6 +127,7 @@
       title: isNew ? 'New block' : 'Edit block',
       build(dlg) {
         const form = h('form', { class: 'dlg-body stack', novalidate: true, id: 'bd-form' },
+          isNew && v.touchHint ? h('p', { class: 'field-hint', id: 'bd-touch-hint' }, 'Tip: to pick the time on the calendar, press and hold for a moment until the block appears, then drag.') : null,
           h('div', { class: 'field' }, h('label', { for: 'bd-title' }, 'Title'), f.title),
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'bd-date' }, 'Date'), f.date),
