@@ -88,4 +88,6 @@ on_disk = J("""(async()=>{const h=await (await navigator.storage.getDirectory())
   const db = TB.sqlite.load(new Uint8Array(await (await h.getFile()).arrayBuffer()));
   const v = TB.schema.currentVersion(db); db.close(); return v; })()""")
 T.check('migration: upgraded file saved to disk', on_disk == 2, on_disk)
+pre = J("TB.storage.listSnapshots().then(s=>s.filter(x=>x.date.endsWith('-pre-v1')).map(x=>[x.file,x.blocks]))")
+T.check('migration: pre-migration copy kept in IndexedDB', pre == [['timebox-pre-v1.sqlite', 0]], pre)
 T.finish(c)

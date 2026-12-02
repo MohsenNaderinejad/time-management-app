@@ -142,6 +142,63 @@ FAKE.delay = 0
 time.sleep(0.5)
 T.check("push during an edit: second upload carries the edit", FAKE.patches == p0 + 2 and {"Before upload", "During upload"} <= drive_titles(), FAKE.patches - p0)
 
+# ---- conflict copies in Settings ----
+copies = A.js("TB.storage.listCopies().then(f=>f.map(x=>x.name))")
+T.check("conflict copies: listed", len(copies) == 1 and copies[0].startswith("timebox-conflict-"), copies)
+A.js("void TB.storage.listCopies().then(f=>TB.storage.previewCopy(f[0]))")
+A.wait("document.querySelector('dialog[open]')", 5)
+T.check("conflict copies: read-only preview shows counts", "blocks" in A.js("document.querySelector('dialog[open]').textContent"))
+A.js("document.querySelector('dialog[open] .dlg-foot button').click()")
+A.js("void TB.storage.listCopies().then(f=>TB.storage.deleteCopy(f[0]))")
+A.wait("document.querySelector('dialog[open]')", 5)
+A.js("[...document.querySelectorAll('dialog[open] .dlg-foot button')].find(b=>b.textContent==='Delete').click()")
+time.sleep(0.5)
+T.check("conflict copies: delete removes it from Drive", FAKE.by_role("conflict") == [])
+
+# ---- sign out, keep the local copy ----
+A.js("void TB.storage.signOut()")
+A.wait("document.querySelector('dialog[open]') && document.querySelector('dialog[open]').textContent.includes('Signed out')", 5)
+A.js("[...document.querySelectorAll('dialog[open] .dlg-foot button')].find(b=>b.textContent==='Cancel').click()")
+time.sleep(0.2)
+T.check("sign out: data kept, sync paused", pill(A) == "Sync paused · Tap to connect" and "During upload" in titles(A), pill(A))
+
+# ---- moving a v1 local file into Drive (fresh Drive) ----
+from common import PICKER_STUB, open_fs_panel  # noqa: E402
+FAKE.reset()
+V = CDP()
+V.call("Page.addScriptToEvaluateOnNewDocument", source=PICKER_STUB + STUB)
+V.goto(app_url())
+open_fs_panel(V)
+click_button(V, "Create new database")
+V.wait("!document.getElementById('app').hidden", 10)
+add(V, "My v1 block")
+time.sleep(1.5)
+r = V.js("TB.storage.switchToDrive()")
+T.check("v1 → Drive: uploaded as Timebox/timebox-sync.sqlite", r["from"] == "fsaccess" and FAKE.by_role("db")[0]["name"] == "timebox-sync.sqlite" and "My v1 block" in drive_titles(), r)
+T.check("v1 → Drive: mode is gdrive, fs handle kept", V.js("TB.cache.get('state','meta').then(m=>m.mode)") == "gdrive" and V.js("TB.cache.get('handles','main').then(h=>!!h)") is True)
+T.check("v1 → Drive: counts identical", titles(V) == drive_titles())
+V.goto(app_url())
+V.wait("!document.getElementById('app').hidden", 10)
+T.check("v1 → Drive: reopens in Drive mode", V.js("TB.storage.mode") == "gdrive" and "My v1 block" in titles(V))
+V.close()
+
+# ---- moving into Drive when Drive already has a Timebox file (replace, same file id) ----
+fid = FAKE.by_role("db")[0]["id"]
+W = CDP()
+W.call("Page.addScriptToEvaluateOnNewDocument", source=PICKER_STUB + STUB)
+W.goto(app_url())
+W.wait("document.querySelector('.onboarding-card button')", 15)
+click_button(W, "Keep it on this device only")
+W.wait("!document.getElementById('app').hidden", 10)
+add(W, "Device-only block")
+W.js("window.__sw = TB.storage.switchToDrive(); 0")
+W.wait("document.querySelector('dialog[open]') && document.querySelector('dialog[open]').textContent.includes('already has')", 5)
+W.js("[...document.querySelectorAll('dialog[open] .dlg-foot button')].find(b=>b.textContent==='Replace it').click()")
+r = W.js("window.__sw")
+T.check("switch with an existing file: replaced in place", r["from"] == "local" and [f["id"] for f in FAKE.by_role("db")] == [fid]
+        and "Device-only block" in drive_titles() and "My v1 block" not in drive_titles(), r)
+W.close()
+
 # Chrome logs the fake 401 responses as resource errors; anything else is a real failure.
 for name, c in (("A", A), ("B", B)):
     c.drain()

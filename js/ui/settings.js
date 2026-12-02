@@ -45,6 +45,12 @@
     const err = h('p', { class: 'field-error', role: 'alert' });
     const importInput = h('input', { type: 'file', accept: '.sqlite,.db', hidden: true });
     const snapList = h('ul', { class: 'snap-list' }, h('li', { class: 'muted' }, 'Loading…'));
+    const deviceInput = h('input', { class: 'input', id: 'set-device', maxlength: '30', value: TB.device.label });
+    const persistHint = h('span', { class: 'field-hint' });
+    if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => { persistHint.textContent = p ? 'Browser storage is persistent: the browser will not clear it on its own.' : 'Browser storage is not persistent yet: the browser may clear it when space runs low.'; });
+    const drive = TB.storage.mode === 'gdrive';
+    const copyList = h('ul', { class: 'snap-list' });
+    const act = (fn) => async () => { try { await fn(); } catch (e) { TB.app.fail(e); } };
 
     return modal({
       title: 'Settings',
@@ -71,7 +77,17 @@
               h('button', { type: 'button', class: 'btn', onclick: () => importInput.click() }, icon('upload'), 'Import .sqlite…'),
               TB.storage.mode === 'fsaccess' ? h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.storage.saveAs().catch(TB.app.fail); } }, icon('file'), 'Save as…') : null,
               h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.categories.open(); } }, icon('tag'), 'Categories…')),
-            importInput),
+            importInput,
+            h('div', { class: 'btn-row', style: { marginTop: '8px' } },
+              !drive && TB.adapters.gdrive.configured() ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { dlg.close(''); act(switchToDrive)(); } }, icon('link'), 'Switch to Google Drive sync') : null,
+              drive ? h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); act(() => TB.storage.syncNow())(); } }, 'Sync now') : null,
+              drive ? h('button', { type: 'button', class: 'btn btn-danger', onclick: () => { dlg.close(''); act(() => TB.storage.signOut())(); } }, 'Sign out') : null),
+            h('div', { class: 'settings-grid', style: { marginTop: '8px' } }, field('set-device', 'This device is called', deviceInput, 'Shown in conflict dialogs on your other devices')),
+            persistHint),
+          drive ? h('section', { class: 'settings-section' },
+            h('h3', null, 'Conflict copies'),
+            h('p', { class: 'field-hint' }, 'Saved when you picked "Keep both" in a sync conflict. They live in Drive → Timebox.'),
+            copyList) : null,
           h('section', { class: 'settings-section' },
             h('h3', null, 'Local snapshots'),
             h('p', { class: 'field-hint' }, 'One copy per day is kept in this browser (last 7), taken on the first save of the day. Not synced to Drive.'),
@@ -88,7 +104,11 @@
           for (const k in c) next[k] = k === 'theme' ? c[k].value : Number(c[k].value);
           const problem = validate(next);
           if (problem) { err.textContent = problem; return; }
-          try { TB.repo.setSettings(next); dlg.close('ok'); } catch (ex) { err.textContent = ex.message; }
+          try {
+            TB.repo.setSettings(next);
+            if (deviceInput.value.trim()) TB.device.setLabel(deviceInput.value.trim());
+            dlg.close('ok');
+          } catch (ex) { err.textContent = ex.message; }
         });
         dlg.addEventListener('close', () => { if (dlg.returnValue !== 'ok') document.documentElement.dataset.theme = st.settings.theme; });
         dlg.append(form, h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
@@ -97,12 +117,31 @@
 
         TB.storage.listSnapshots().then((snaps) => {
           snapList.replaceChildren(...(snaps.length ? snaps.map((sn) => h('li', null,
-            h('span', { class: 'num' }, D.label(sn.date, { year: true }) + ' · ' + sn.blocks + ' blocks · ' + Math.ceil(sn.size / 1024) + ' KB'),
+            h('span', { class: 'num' }, D.label(sn.date.slice(0, 10), { year: true }) + (sn.date.length > 10 ? ' · before upgrade' : '') + ' · ' + sn.blocks + ' blocks · ' + Math.ceil(sn.size / 1024) + ' KB'),
             h('button', { type: 'button', class: 'btn btn-sm', onclick: async () => { dlg.close(''); try { await TB.storage.restoreSnapshot(sn.date); } catch (e) { TB.app.fail(e); } } }, 'Restore…')))
             : [h('li', { class: 'muted' }, 'No snapshots yet.')]));
         }).catch((e) => snapList.replaceChildren(h('li', { class: 'field-error' }, 'Snapshots unavailable: ' + e.message)));
+        if (drive) {
+          const fill = () => TB.storage.listCopies().then((files) => {
+            copyList.replaceChildren(...(files.length ? files.map((f) => h('li', null,
+              h('span', { class: 'num' }, f.name),
+              h('span', { class: 'btn-row' },
+                h('button', { type: 'button', class: 'btn btn-sm', onclick: act(() => TB.storage.previewCopy(f)) }, 'Open read-only'),
+                h('button', { type: 'button', class: 'btn btn-sm', onclick: () => { dlg.close(''); act(() => TB.storage.replaceWithCopy(f))(); } }, 'Replace current with this'),
+                h('button', { type: 'button', class: 'btn btn-sm btn-danger', onclick: act(async () => { if (await TB.storage.deleteCopy(f)) fill(); }) }, 'Delete'))))
+              : [h('li', { class: 'muted' }, 'No conflict copies.')]));
+          }).catch((e) => copyList.replaceChildren(h('li', { class: 'muted' }, e.name === 'AuthError' ? 'Sign in (tap the sync pill) to see conflict copies.' : 'Unavailable: ' + e.message)));
+          fill();
+        }
       },
     });
+  }
+
+  async function switchToDrive() {
+    const r = await TB.storage.switchToDrive();
+    if (!r) return;
+    await TB.dom.alert('Switched to Google Drive sync', 'Done. Your data is now in Drive → Timebox/' + r.name + '. Open the Pages link on your phone and sign in.' +
+      (r.from === 'fsaccess' ? ' Your old file is no longer updated: rename it to timebox-v1-backup.sqlite so you don\'t open it by mistake, and never open it in "local file" mode again.' : ''));
   }
 
   TB.bus.on('app:mounted', () => {

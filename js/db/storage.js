@@ -24,6 +24,7 @@
   let readOnly = false;
   let releaseLock = null;
   let askedPersist = false;
+  let backupDone = Promise.resolve(); // a pushed file never replaces the remote before its pre-migration copy exists
 
   // ---------- Sync decision ----------
   // Why this never loses data silently:
@@ -53,10 +54,14 @@
   const quiet = (e) => transient(e) || (e && e.name === 'AuthError');
 
   // Validates and migrates bytes into a new connection (not yet current).
+  // If migrations are pending, the untouched bytes are kept first (snapshot + download).
   function loadValidated(bytes) {
     let db;
     try { db = TB.sqlite.load(bytes); } catch (_) { throw notTimebox(); }
     if (!TB.schema.hasSchema(db)) { db.close(); throw notTimebox(); }
+    const M = TB.schema.MIGRATIONS;
+    const from = TB.schema.currentVersion(db);
+    if (from < M[M.length - 1].version) backupDone = keepPreMigration(bytes, from, TB.repo.countBlocks(db));
     try {
       return { db, migrated: TB.schema.migrate(db) };
     } catch (e) {
@@ -248,6 +253,79 @@
     return { state: 'ready' };
   }
 
+  // Settings → Storage → "Switch to Google Drive sync" (from a local file or this-device mode). Needs a tap.
+  // → { name, from } or false when cancelled.
+  async function switchToDrive() {
+    const r = await A.gdrive.connect(true);
+    if (r.state !== 'ready') throw new Error(r.message || 'Google sign-in needs a tap.');
+    if (localPending) await saveLocal();
+    const from = adapter.kind;
+    const w = writes;
+    const bytes = TB.sqlite.exportBytes();
+    const existing = await A.gdrive.find();
+    let rev;
+    if (existing.length) {
+      const f = existing[0]; // newest first
+      const ok = await TB.dom.confirm('Drive already has a Timebox file',
+        f.name + ' in Drive was last changed ' + new Date(f.modifiedTime).toLocaleString() + '. Replace it with the data open here (' + TB.repo.countBlocks() + ' blocks)? Drive keeps the old content in its version history.', 'Replace it', 'danger');
+      if (!ok) return false;
+      A.gdrive.use(f);
+      const hd = await A.gdrive.head();
+      const p = await A.gdrive.push(bytes, hd && hd.rev);
+      if (!p.rev) throw new Error('The Drive file changed during the switch. Try again.');
+      rev = p.rev;
+    } else {
+      // A v1 file may sit in the Drive desktop folder: a different name avoids two look-alike files.
+      rev = (await A.gdrive.create(bytes, from === 'fsaccess' ? 'timebox-sync.sqlite' : 'timebox.sqlite')).rev;
+    }
+    adapter = A.gdrive; // the fs handle stays in IndexedDB, so switching back stays possible
+    meta = Object.assign({}, meta, { mode: 'gdrive', fileId: A.gdrive.fileId, fileName: A.gdrive.name, baseRev: rev, dirty: writes !== w, lastPushAt: D.stamp() });
+    lastError = null;
+    savedAt = new Date();
+    await persist();
+    status();
+    return { name: A.gdrive.name, from };
+  }
+
+  // Revoke the token; optionally drop this browser's copy. Unsynced changes are pushed first when possible.
+  async function signOut() {
+    try { await flush(); } catch (_) { /* reported below */ }
+    const unsynced = meta.dirty;
+    A.gdrive.signOut();
+    lastError = Object.assign(new Error('Tap to connect'), { name: 'AuthError' });
+    status();
+    const clear = await TB.dom.confirm('Signed out of Google Drive',
+      (unsynced ? 'This device has changes that are NOT in Drive yet; removing the local copy loses them. ' : 'Everything is in Drive. ') + 'Also remove Timebox data from this browser? Keep it to keep working offline and sync after signing in again.',
+      'Remove from this browser', 'danger');
+    if (!clear) return;
+    await C.del('state', 'bytes');
+    await C.del('state', 'meta');
+    readOnly = true; // nothing may write the cache back before the reload
+    location.reload();
+  }
+
+  // Conflict copies in Drive (Settings).
+  const listCopies = () => A.gdrive.listCopies();
+  async function copyDb(f) {
+    const { bytes } = await A.gdrive.pull(f.id);
+    return loadValidated(bytes).db;
+  }
+  async function previewCopy(f) {
+    const db = await copyDb(f);
+    let text;
+    try { text = f.name + ': ' + TB.repo.countBlocks(db) + ' blocks, ' + TB.sqlite.get('SELECT count(*) AS n FROM tasks', null, db).n + ' tasks, saved ' + new Date(f.modifiedTime).toLocaleString() + '. Current: ' + TB.repo.countBlocks() + ' blocks.'; } finally { db.close(); }
+    await TB.dom.alert('Conflict copy (read-only)', text);
+  }
+  async function replaceWithCopy(f) {
+    const db = await copyDb(f);
+    return replaceWith(db, 'Replace current data with ' + f.name + '?', f.name + ': ' + TB.repo.countBlocks(db) + ' blocks. Current: ' + TB.repo.countBlocks() + ' blocks. The current data is replaced and synced to Drive (Drive keeps the old version in its history).');
+  }
+  async function deleteCopy(f) {
+    if (!(await TB.dom.confirm('Delete ' + f.name + '?', 'The conflict copy is deleted from Drive (it stays in the Drive trash only if Drive keeps it there).', 'Delete', 'danger'))) return false;
+    await A.gdrive.remove(f.id);
+    return true;
+  }
+
   // ---------- Save path ----------
   function markChanged() {
     if (!adapter || readOnly) return;
@@ -293,6 +371,7 @@
     if (adapter.recordsWriter) TB.repo.setSettings({ last_writer: TB.device.label, last_write_at: D.stamp() });
     const w = writes;
     try {
+      await backupDone;
       if (localPending) await saveLocal(); // the cache is never behind the remote
       const r = await adapter.push(TB.sqlite.exportBytes(), meta.baseRev);
       if (r.gone) {
@@ -430,9 +509,10 @@
   }
 
   // ---------- Export / import ----------
-  function exportFile() {
-    const blob = new Blob([TB.sqlite.exportBytes()], { type: 'application/x-sqlite3' });
-    const a = TB.dom.h('a', { href: URL.createObjectURL(blob), download: 'timebox-' + D.today() + '.sqlite' });
+  function exportFile() { download(TB.sqlite.exportBytes(), 'timebox-' + D.today() + '.sqlite'); }
+  function download(bytes, name) {
+    const blob = new Blob([bytes], { type: 'application/x-sqlite3' });
+    const a = TB.dom.h('a', { href: URL.createObjectURL(blob), download: name });
     document.body.append(a);
     a.click();
     a.remove();
@@ -457,12 +537,18 @@
     return true;
   }
 
+  async function keepPreMigration(bytes, v, blocks) {
+    const name = 'timebox-pre-v' + v + '.sqlite';
+    download(bytes, name);
+    try { await C.put('snapshots', D.today() + '-pre-v' + v, { bytes, blocks, file: name, at: D.stamp() }); } catch (e) { console.warn('[TB.storage] pre-migration snapshot failed', e); }
+  }
+
   // ---------- Snapshots (one per day, last 7) ----------
   async function maybeSnapshot() {
     const key = D.today();
     if (await C.get('snapshots', key)) return;
     await C.put('snapshots', key, { bytes: TB.sqlite.exportBytes(), blocks: TB.repo.countBlocks(), file: adapter.name || adapter.label(), at: D.stamp() });
-    const keys = (await C.keys('snapshots')).sort();
+    const keys = (await C.keys('snapshots')).filter((k) => !k.includes('-pre-v')).sort(); // pre-migration copies are kept
     for (const k of keys.slice(0, Math.max(0, keys.length - SNAPSHOT_KEEP))) await C.del('snapshots', k);
   }
   async function listSnapshots() {
@@ -499,6 +585,7 @@
     probe, reconnect, createNew, openExisting, importCopy, saveAs, startLocal, startDrive, openDrive, createInDrive, syncNow,
     retry: () => { lastError = null; if (!adapter.push) { localPending = true; return saveLocal(); } meta.dirty = true; return push(); },
     exportFile, importReplace, listSnapshots, restoreSnapshot, flush, takeOver, decide,
+    switchToDrive, signOut, listCopies, previewCopy, replaceWithCopy, deleteCopy,
     get fileName() { return adapter ? adapter.name : ''; },
     get mode() { return adapter ? adapter.kind : null; },
     get label() { return adapter ? adapter.label() : ''; },
