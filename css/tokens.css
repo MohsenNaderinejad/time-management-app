@@ -1,39 +1,44 @@
 /* Timebox design tokens. Three layers: primitive → semantic → component.
    Components reference semantic or component tokens only, never primitives or raw hex.
    Theme: <html data-theme="light|dark|system">. "system" follows prefers-color-scheme.
-   Source of the values: docs/design/style-decision.md */
+   Theme "Paper Planner" (v2). Source of the values: docs/design/style-decision.md */
 
 /* ---------- 1. Primitives (raw values, theme independent) ---------- */
+/* Fonts are bundled (assets/fonts, OFL): offline, no third-party requests. */
+@font-face {
+  font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("../assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fraunces"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("../assets/fonts/fraunces-latin-wght-normal.woff2") format("woff2");
+}
+
 :root {
-  --slate-50: #f8fafc;
-  --slate-100: #f1f5f9;
-  --slate-200: #e2e8f0;
-  --slate-300: #cbd5e1;
-  --slate-400: #94a3b8;
-  --slate-500: #64748b;
-  --slate-600: #475569;
-  --slate-700: #334155;
-  --slate-900: #0f172a;
-  --gray-200: #e5e7eb;
-  --gray-400: #9ca3af;
-  --gray-700: #374151;
-  --gray-800: #1f2937;
-  --gray-900: #111827;
-  --gray-950: #0b1120;
+  /* Paper planner: warm paper, green-black ink, fern green, marigold */
+  --paper-50: #fdfcf8;
+  --paper-100: #f7f4ec;
+  --paper-200: #efeadf;
+  --paper-300: #e3dccd;
+  --paper-400: #cbc1ae;
+  --ink-900: #1f2a24;
+  --ink-700: #4b5750;
+  --ink-600: #5f6a63;
+  --night-950: #121814;
+  --night-900: #19201b;
+  --night-800: #222a24;
+  --night-700: #2f3831;
+  --fern-50: #ebf2ec;
+  --fern-300: #8fc29b;
+  --fern-600: #3f6e4e;
+  --fern-700: #325a3f;
+  --marigold-300: #f0b54a;
+  --marigold-600: #b9780b;
+  --terracotta-600: #b3452a;
   --white: #ffffff;
 
-  --blue-400: #60a5fa;
-  --blue-600: #2563eb;
-  --blue-700: #1d4ed8;
-  --red-400: #f87171;
-  --red-500: #e5484d;
-  --red-600: #dc2626;
-  --green-400: #4ade80;
-  --green-700: #15803d;
-  --amber-400: #fbbf24;
-  --amber-700: #b45309;
-
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Fraunces", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "Cascadia Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
 
   --fs-11: 11px;
@@ -42,6 +47,7 @@
   --fs-14: 14px;
   --fs-16: 16px;
   --fs-20: 20px;
+  --fs-24: 24px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -51,114 +57,120 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
 
   --ease-out: cubic-bezier(.2, 0, 0, 1);
-  --dur-fast: 100ms;
-  --dur-base: 150ms;
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
 }
 
 /* ---------- 2. Semantic (light is the default) ---------- */
 :root {
   color-scheme: light;
-  --bg: var(--slate-50);
-  --surface: var(--white);
-  --surface-2: var(--slate-100);
-  --surface-3: var(--slate-200);
-  --text: var(--slate-900);
-  --text-muted: var(--slate-600);
-  --text-faint: var(--slate-500);
-  --border: var(--slate-200);
-  --border-strong: var(--slate-300);
-  --accent: var(--blue-600);
-  --accent-hover: var(--blue-700);
-  --on-accent: var(--white);
-  --accent-soft: color-mix(in srgb, var(--blue-600) 9%, var(--white));
-  --danger: var(--red-600);
+  --bg: var(--paper-100);
+  --surface: var(--paper-50);
+  --surface-2: var(--paper-200);
+  --surface-3: var(--paper-300);
+  --text: var(--ink-900);
+  --text-muted: var(--ink-700);
+  --text-faint: var(--ink-600);
+  --border: var(--paper-200);
+  --border-strong: var(--paper-300);
+  --accent: var(--fern-600);
+  --accent-hover: var(--fern-700);
+  --on-accent: var(--paper-50);
+  --accent-soft: var(--fern-50);
+  --highlight: var(--marigold-600);
+  --danger: var(--terracotta-600);
   --on-danger: var(--white);
-  --success: var(--green-700);
-  --warning: var(--amber-700);
-  --now: var(--red-500);
-  --focus-ring: var(--blue-600);
-  --scrim: rgb(15 23 42 / .35);
-  --shadow-1: 0 1px 2px rgb(15 23 42 / .06), 0 4px 12px rgb(15 23 42 / .08);
-  --shadow-2: 0 2px 6px rgb(15 23 42 / .08), 0 16px 40px rgb(15 23 42 / .16);
-  --tint: 16%;            /* category color share in block backgrounds */
-  --tint-done: 7%;
+  --success: var(--fern-600);
+  --warning: var(--marigold-600);
+  --now: var(--marigold-600);
+  --focus-ring: var(--fern-600);
+  --scrim: rgb(31 42 36 / .35);
+  --shadow-1: 0 1px 2px rgb(60 48 20 / .06), 0 6px 16px rgb(60 48 20 / .08);
+  --shadow-2: 0 2px 8px rgb(60 48 20 / .08), 0 20px 48px rgb(60 48 20 / .16);
+  --shadow-paper: 0 1px 0 rgb(60 48 20 / .06);
+  --tint: 18%;            /* category color share in block backgrounds */
+  --tint-done: 8%;
 }
 
 :root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: var(--gray-950);
-  --surface: var(--gray-900);
-  --surface-2: var(--gray-800);
-  --surface-3: var(--gray-700);
-  --text: var(--gray-200);
-  --text-muted: var(--gray-400);
-  --text-faint: var(--slate-400);
-  --border: var(--gray-800);
-  --border-strong: var(--gray-700);
-  --accent: var(--blue-400);
-  --accent-hover: #93c5fd;
-  --on-accent: var(--gray-950);
-  --accent-soft: color-mix(in srgb, var(--blue-400) 12%, var(--gray-900));
-  --danger: var(--red-400);
-  --on-danger: var(--gray-950);
-  --success: var(--green-400);
-  --warning: var(--amber-400);
-  --now: var(--red-400);
-  --focus-ring: var(--blue-400);
-  --scrim: rgb(0 0 0 / .55);
-  --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 4px 12px rgb(0 0 0 / .35);
-  --shadow-2: 0 2px 6px rgb(0 0 0 / .45), 0 16px 40px rgb(0 0 0 / .5);
-  --tint: 24%;
-  --tint-done: 10%;
+    color-scheme: dark;
+    --bg: var(--night-950);
+    --surface: var(--night-900);
+    --surface-2: var(--night-800);
+    --surface-3: var(--night-700);
+    --text: var(--paper-100);
+    --text-muted: #bcb5a8;
+    --text-faint: #9a9386;
+    --border: #2b342d;
+    --border-strong: #3d473f;
+    --accent: var(--fern-300);
+    --accent-hover: #a9d2b2;
+    --on-accent: var(--night-950);
+    --accent-soft: color-mix(in srgb, var(--fern-300) 13%, var(--night-900));
+    --highlight: var(--marigold-300);
+    --danger: #ec8b70;
+    --on-danger: var(--night-950);
+    --success: var(--fern-300);
+    --warning: var(--marigold-300);
+    --now: var(--marigold-300);
+    --focus-ring: var(--fern-300);
+    --scrim: rgb(0 0 0 / .55);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .35), 0 6px 16px rgb(0 0 0 / .3);
+    --shadow-2: 0 2px 8px rgb(0 0 0 / .4), 0 20px 48px rgb(0 0 0 / .5);
+    --shadow-paper: 0 1px 0 rgb(0 0 0 / .25);
+    --tint: 26%;
+    --tint-done: 11%;
 }
 
 /* "system" (and no attribute yet) follows the OS. Same values as [data-theme="dark"]. */
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"], :root:not([data-theme]) {
-    color-scheme: dark;
-    --bg: var(--gray-950);
-    --surface: var(--gray-900);
-    --surface-2: var(--gray-800);
-    --surface-3: var(--gray-700);
-    --text: var(--gray-200);
-    --text-muted: var(--gray-400);
-    --text-faint: var(--slate-400);
-    --border: var(--gray-800);
-    --border-strong: var(--gray-700);
-    --accent: var(--blue-400);
-    --accent-hover: #93c5fd;
-    --on-accent: var(--gray-950);
-    --accent-soft: color-mix(in srgb, var(--blue-400) 12%, var(--gray-900));
-    --danger: var(--red-400);
-    --on-danger: var(--gray-950);
-    --success: var(--green-400);
-    --warning: var(--amber-400);
-    --now: var(--red-400);
-    --focus-ring: var(--blue-400);
-    --scrim: rgb(0 0 0 / .55);
-    --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 4px 12px rgb(0 0 0 / .35);
-    --shadow-2: 0 2px 6px rgb(0 0 0 / .45), 0 16px 40px rgb(0 0 0 / .5);
-    --tint: 24%;
-    --tint-done: 10%;
+      color-scheme: dark;
+      --bg: var(--night-950);
+      --surface: var(--night-900);
+      --surface-2: var(--night-800);
+      --surface-3: var(--night-700);
+      --text: var(--paper-100);
+      --text-muted: #bcb5a8;
+      --text-faint: #9a9386;
+      --border: #2b342d;
+      --border-strong: #3d473f;
+      --accent: var(--fern-300);
+      --accent-hover: #a9d2b2;
+      --on-accent: var(--night-950);
+      --accent-soft: color-mix(in srgb, var(--fern-300) 13%, var(--night-900));
+      --highlight: var(--marigold-300);
+      --danger: #ec8b70;
+      --on-danger: var(--night-950);
+      --success: var(--fern-300);
+      --warning: var(--marigold-300);
+      --now: var(--marigold-300);
+      --focus-ring: var(--fern-300);
+      --scrim: rgb(0 0 0 / .55);
+      --shadow-1: 0 1px 2px rgb(0 0 0 / .35), 0 6px 16px rgb(0 0 0 / .3);
+      --shadow-2: 0 2px 8px rgb(0 0 0 / .4), 0 20px 48px rgb(0 0 0 / .5);
+      --shadow-paper: 0 1px 0 rgb(0 0 0 / .25);
+      --tint: 26%;
+      --tint-done: 11%;
   }
 }
 
 /* ---------- 3. Component ---------- */
 :root {
-  --topbar-h: 52px;
+  --topbar-h: 56px;
   --sidebar-w: 288px;
   --gutter-w: 56px;             /* hour labels column */
-  --day-head-h: 44px;
+  --day-head-h: 52px;
   --slot-h: 20px;               /* height of one 15 min slot; JS reads this as pxPerMin = slot-h / 15 */
 
-  --control-h: 32px;
-  --control-h-sm: 28px;
+  --control-h: 36px;
+  --control-h-sm: 30px;
   --control-radius: var(--radius-md);
   --control-bg: var(--surface);
   --control-border: var(--border-strong);
@@ -168,14 +180,14 @@
   --btn-primary-fg: var(--on-accent);
   --btn-ghost-bg-hover: var(--surface-2);
 
-  --block-radius: var(--radius-sm);
-  --block-border-w: 3px;
-  --block-pad: 3px 6px;
+  --block-radius: 8px;
+  --block-border-w: 4px;
+  --block-pad: 4px 8px;
   --block-selected: var(--accent);
   --block-overlap: var(--warning);
 
-  --grid-line: var(--border);
-  --grid-hour-line: var(--border-strong);
+  --grid-line: color-mix(in srgb, var(--border) 60%, transparent);   /* slot lines: barely there */
+  --grid-hour-line: var(--border);
   --today-bg: var(--accent-soft);
 
   --dialog-w: 480px;

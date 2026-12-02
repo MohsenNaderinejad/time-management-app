@@ -135,9 +135,8 @@
     const form = h('form', { class: 'inbox-form' },
       h('label', { class: 'sr-only', for: 'inbox-title' }, 'New task title'),
       h('div', { class: 'row' }, title, h('button', { type: 'submit', class: 'btn btn-primary btn-icon', 'aria-label': 'Add task' }, icon('plus'))),
-      desc,
-      h('div', { class: 'row' }, cat, prio),
-      h('div', { class: 'row' }, est, due),
+      // Details stay folded until you start typing (CSS), so the inbox opens calm.
+      h('div', { class: 'inbox-details' }, desc, h('div', { class: 'row' }, cat, prio), h('div', { class: 'row' }, est, due)),
       err);
     form.addEventListener('submit', (e) => {
       e.preventDefault();

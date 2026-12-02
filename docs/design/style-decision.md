@@ -1,5 +1,33 @@
 # Timebox style decision
 
+## v2: "Paper Planner" (current)
+
+Chosen by the user from four directions (ui-ux-pro-max design-system search + theme-factory palettes):
+a warm paper planner instead of the v1 generic slate/blue look.
+
+- **Feel:** cream paper, green-black ink, fern-green accent, marigold for "now" and today. The calendar
+  is a raised page (rounded card, soft shadow) on the paper background; blocks are rounded "stickers"
+  with a 4 px category tab.
+- **Type:** Fraunces (serif, titles, dates, numbers in tiles) + Inter (UI and body), both bundled in
+  `assets/fonts` (OFL) so the app stays offline and makes no third-party requests.
+- **Calmer:** 15-min grid lines at 60 % of the border color, hour lines at the border color; the inbox
+  folds its detail fields until you type a title.
+- **Tokens:** `css/tokens.css` (primitives `--paper-*`, `--ink-*`, `--night-*`, `--fern-*`,
+  `--marigold-*`, `--terracotta-600`; semantic and component layers unchanged in name).
+- **Contrast:** checked by `tools/e2e/test_contrast.py` (WCAG AA on every view, light + dark).
+
+| Token | Light | Dark |
+|---|---|---|
+| `--bg` | `#f7f4ec` | `#121814` |
+| `--surface` | `#fdfcf8` | `#19201b` |
+| `--text` | `#1f2a24` | `#f7f4ec` |
+| `--text-muted` | `#4b5750` | `#bcb5a8` |
+| `--accent` | `#3f6e4e` | `#8fc29b` |
+| `--now` / `--highlight` | `#b9780b` | `#f0b54a` |
+| `--danger` | `#b3452a` | `#ec8b70` |
+
+## v1 (superseded palette, kept for the category-color reasoning below)
+
 Source: `/ui-ux-pro-max --design-system "productivity calendar planner minimal calm"` with dials
 variance 3, motion 2, density 8, plus `--domain color` ("Calendar & Scheduling App") and
 `--domain typography` ("Dashboard Data"). No reference site was given, so D0 was skipped.

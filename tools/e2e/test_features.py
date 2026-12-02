@@ -142,7 +142,7 @@ T.check('theme: data-theme=dark', J("document.documentElement.dataset.theme") ==
 T.check('grid: starts at 08:00', J("document.querySelector('.cal-hour').textContent") == '08:00')
 shot(c, 'p1-week-dark.png')
 J("TB.repo.setSettings({theme:'light'})"); time.sleep(0.2)
-T.check('theme: light', J("getComputedStyle(document.body).backgroundColor") == 'rgb(248, 250, 252)')
+T.check('theme: light', J("getComputedStyle(document.body).backgroundColor") == 'rgb(247, 244, 236)')
 
 # ---- focus timer ----
 J(f"TB.repo.createBlock({{date: TB.dates.today(), start_min: Math.max(0,TB.dates.nowMin()-30), end_min: Math.min(1440, TB.dates.nowMin()+30), title: 'Focus target'}})"); time.sleep(0.3)

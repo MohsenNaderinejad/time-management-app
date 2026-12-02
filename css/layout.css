@@ -5,6 +5,7 @@
   grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   grid-template-areas: "top top" "main side";
   height: 100vh;
+  height: 100dvh;  /* mobile address bars */
 }
 .app[data-sidebar="closed"] { grid-template-columns: minmax(0, 1fr) 0; }
 .app[data-sidebar="closed"] .sidebar { visibility: hidden; }
@@ -15,20 +16,21 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-3) 0 var(--space-4);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  padding: 0 var(--space-4) 0 var(--space-5);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-strong);
   min-width: 0;
 }
 .brand {
   display: flex; align-items: center; gap: var(--space-2);
-  font-weight: 600; font-size: var(--fs-14);
+  font: 600 var(--fs-20)/1 var(--font-serif);
+  letter-spacing: -.01em;
   flex: none;
 }
-.brand img { width: 22px; height: 22px; }
+.brand img { width: 26px; height: 26px; }
 .topbar-nav { display: flex; align-items: center; gap: var(--space-1); flex: none; }
 .period-title {
-  font-size: var(--fs-16); font-weight: 600;
+  font-size: var(--fs-20); font-weight: 500;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   min-width: 0;
   flex: 0 0 auto;  /* the period matters more than quick-add's placeholder */
@@ -42,6 +44,11 @@
   min-width: 0; min-height: 0;
   display: flex; flex-direction: column;
   background: var(--surface);
+  margin: var(--space-3) 0 0 var(--space-3);
+  border: 1px solid var(--border-strong); border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;  /* the planner page */
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
 }
 
 /* ---------- Sidebar (inbox) ---------- */
@@ -50,15 +57,14 @@
   min-height: 0;
   display: flex; flex-direction: column;
   background: var(--bg);
-  border-left: 1px solid var(--border);
   overflow: hidden;
   width: var(--sidebar-w);
 }
 .sidebar-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-4) var(--space-4) var(--space-2);
 }
+.sidebar-head h2 { font-size: var(--fs-20); }
 .sidebar-body { flex: 1; overflow: auto; padding: var(--space-3) var(--space-3) var(--space-6); }
 
 /* ---------- Onboarding ---------- */
@@ -92,14 +98,16 @@
   font-size: var(--fs-13);
 }
 .onboarding-foot { font-size: var(--fs-12); color: var(--text-muted); }
-.onboarding-choice { height: auto !important; min-height: 56px; padding: var(--space-2) var(--space-3); text-align: left; white-space: normal; }
-.onboarding-choice-text { display: flex; flex-direction: column; gap: 2px; }
+.btn.onboarding-choice { height: auto; min-height: 56px; padding: var(--space-2) var(--space-3); text-align: left; white-space: normal; }
+.onboarding-choice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .onboarding-choice-text span { font-weight: 400; font-size: var(--fs-12); opacity: .85; }
 .onboarding-link { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--accent); font-size: var(--fs-13); text-decoration: underline; }
 
 /* Narrow windows: hide less important topbar parts first */
 @media (max-width: 1100px) {
   .brand span { display: none; }
+  .period-title { font-size: var(--fs-16); }
+  .topbar { padding: 0 var(--space-3); gap: var(--space-2); }
 }
 @media (max-width: 1000px) {
   .pill .pill-text { display: none; }  /* dot only; full text stays in the tooltip */
