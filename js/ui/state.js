@@ -16,7 +16,10 @@
     load() {
       this.settings = TB.repo.getSettings();
       this.refreshCategories();
-      this.view = ['day', 'week', 'month'].includes(this.settings.last_view) ? this.settings.last_view : 'week';
+      // The last view is remembered per device (phone and laptop want different defaults), then in the DB.
+      const ok = (v) => ['day', 'week', 'month'].includes(v);
+      const local = readLocalView();
+      this.view = ok(local) ? local : TB.device.isPhone ? 'day' : ok(this.settings.last_view) ? this.settings.last_view : 'week';
       this.selected = null;
       applyTheme(this.settings.theme);
     },
@@ -31,6 +34,7 @@
       if (v === this.view) return;
       this.view = v;
       this.select(null);
+      writeLocalView(v);
       TB.repo.setSettings({ last_view: v });
       TB.bus.emit('view:changed');
     },
@@ -45,7 +49,7 @@
       else if (this.view === 'week') this.setAnchor(D.addDays(a, 7 * dir));
       else this.setAnchor(D.addMonths(a, dir));
     },
-    openDay(d) { this.anchor = d; this.view = 'day'; this.select(null); TB.repo.setSettings({ last_view: 'day' }); TB.bus.emit('view:changed'); },
+    openDay(d) { this.anchor = d; this.view = 'day'; this.select(null); writeLocalView('day'); TB.repo.setSettings({ last_view: 'day' }); TB.bus.emit('view:changed'); },
 
     select(key) {
       if (this.selected === key) return;
@@ -68,6 +72,9 @@
       return blocks.concat(virtual);
     },
   };
+
+  function readLocalView() { try { return localStorage.getItem('tb.view'); } catch (_) { return null; } }
+  function writeLocalView(v) { try { localStorage.setItem('tb.view', v); } catch (_) { /* private mode */ } }
 
   function applyTheme(theme) {
     document.documentElement.dataset.theme = theme || 'system';

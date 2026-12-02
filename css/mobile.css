@@ -1,0 +1,138 @@
+/* Phone layout (loaded last). Phone = max-width 640px, or a touch screen up to 900px (matches TB.device.isPhone). */
+
+/* Desktop never shows the phone-only parts. */
+.bottomnav, #btn-more { display: none; }
+.splash { display: grid; justify-items: center; gap: var(--space-3); }
+
+@media (max-width: 640px), (pointer: coarse) and (max-width: 900px) {
+  :root {
+    --topbar-h: 52px;
+    --nav-h: 64px;
+    --gutter-w: 44px;
+    --sidebar-w: 100%;
+    --control-h: 44px;      /* touch targets ≥ 44 px */
+    --control-h-sm: 44px;
+  }
+  .input, .select, .textarea, .quickadd .input { font-size: var(--fs-16); }  /* < 16 px makes iOS zoom on focus */
+
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: calc(var(--topbar-h) + env(safe-area-inset-top)) minmax(0, 1fr) calc(var(--nav-h) + env(safe-area-inset-bottom));
+    grid-template-areas: "top" "main" "nav";
+  }
+  .app[data-sidebar="closed"] { grid-template-columns: minmax(0, 1fr); }
+
+  /* ---- Topbar: ‹ title › Today · pill · ⋯ ---- */
+  .topbar {
+    padding: env(safe-area-inset-top) calc(var(--space-2) + env(safe-area-inset-right)) 0 calc(var(--space-2) + env(safe-area-inset-left));
+    gap: var(--space-1);
+  }
+  .brand, .topbar-spacer, #view-switch, .topbar-actions > .btn:not(#btn-more) { display: none; }
+  .topbar-nav { display: contents; }
+  #btn-prev { order: 1; } #period-title { order: 2; } #btn-next { order: 3; } #btn-today { order: 4; margin-left: auto; } .topbar-actions { order: 5; }
+  .period-title { flex: 0 1 auto; font-size: var(--fs-16); cursor: pointer; padding: 0 var(--space-1); }
+  .pill { padding: 0 var(--space-3); height: 44px; background: none; }
+  .pill .pill-text { display: none; }
+  .pill .pill-btn { font-size: 0; position: absolute; inset: 0; }
+  .pill { position: relative; }
+  #btn-more { display: inline-flex; }
+
+  /* ---- Quick-add: a sheet above the keyboard, opened by + ---- */
+  .topbar .quickadd { display: none; }
+  .app[data-quickadd="open"] .topbar .quickadd {
+    display: flex; flex-direction: column;
+    position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 40;
+    min-width: 0; max-width: none;
+    padding: var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-2);
+  }
+  .app[data-quickadd="open"] .quickadd-preview { position: static; margin-bottom: var(--space-2); order: -1; }
+  .quickadd-icon { display: none; }
+
+  /* ---- Main: full width, no page card ---- */
+  .main { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+
+  /* ---- Inbox: a full-screen panel from the bottom nav ---- */
+  .sidebar {
+    grid-area: main;
+    z-index: 20;
+    width: 100%;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .app[data-sidebar="closed"] .sidebar { display: none; }
+  .sidebar-head .btn { display: none; }  /* the bottom nav closes it */
+
+  /* ---- Bottom nav ---- */
+  .bottomnav {
+    grid-area: nav;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    padding: 0 var(--space-4) env(safe-area-inset-bottom);
+    background: var(--bg);
+    border-top: 1px solid var(--border-strong);
+    z-index: 30;
+  }
+  .nav-tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 56px; border: 0; background: none;
+    color: var(--text-muted); font-size: var(--fs-12); font-weight: 500;
+  }
+  .nav-tab[aria-current="page"] { color: var(--accent); font-weight: 600; }
+  .nav-add {
+    width: 56px; height: 56px; margin-top: -20px;
+    display: grid; place-items: center;
+    border: 0; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent);
+    box-shadow: var(--shadow-1), 0 0 0 4px var(--bg);
+  }
+
+  /* ---- Dialogs → bottom sheets ---- */
+  dialog.dlg.sheet {
+    margin: auto 0 0; width: 100%; max-width: 100%;
+    max-height: 90dvh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+  dialog.dlg.sheet[open] { animation: sheet-in var(--dur-base) var(--ease-out); }
+  .sheet-handle { width: 40px; height: 5px; margin: var(--space-2) auto 0; border-radius: 3px; background: var(--border-strong); flex: none; }
+  dialog.dlg.sheet .dlg-head { touch-action: none; }
+  dialog.dlg.sheet .dlg-foot { flex-wrap: wrap; }
+  dialog.dlg.sheet .settings-grid { grid-template-columns: 1fr; }
+  dialog.dlg.sheet .btn-row { flex-wrap: wrap; }
+
+  /* ⋯ menu */
+  .menu-list { display: flex; flex-direction: column; padding-bottom: var(--space-4); }
+  .menu-label { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-12); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .menu-item {
+    display: flex; align-items: center; gap: var(--space-3);
+    min-height: 48px; padding: 0 var(--space-2);
+    border: 0; border-radius: var(--radius-md); background: none; text-align: left; font-size: var(--fs-16);
+  }
+  .menu-item[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  /* ---- Calendar ---- */
+  .cal-dayhead { padding: var(--space-1); }
+  .cal-dayhead .meta, .outside-chip { display: none; }
+  .cal[style*="--cols: 1"] .cal-dayhead .meta { display: block; }
+  .cal-dayhead .dom { font-size: var(--fs-16); }
+  .cal-dayhead button { flex-direction: column; gap: 0; align-items: flex-start; }
+
+  /* Month: a dot row per day + total hours; tap → day */
+  .month-head div { padding: var(--space-1); text-align: center; font-size: var(--fs-11); }
+  .month-cell { flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 3px; padding: var(--space-1); }
+  .month-top { width: 100%; flex-direction: column; align-items: flex-start; }
+  .month-bar { gap: 0; }
+  .month-bar span, .month-more { display: none; }
+  .month-bar i { width: 7px !important; height: 7px; border-radius: 50%; max-width: none; }
+
+  .toasts { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3)); left: var(--space-3); right: var(--space-3); transform: none; }
+
+  /* Stats tiles: two per row */
+  .stats-summary { grid-template-columns: repeat(2, 1fr); }
+}
+
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }

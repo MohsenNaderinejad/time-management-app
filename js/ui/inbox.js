@@ -172,7 +172,7 @@
     app.dataset.sidebar = open ? 'open' : 'closed';
     const b = document.getElementById('btn-inbox');
     if (b) b.setAttribute('aria-pressed', String(open));
-    if (open) { const el = document.getElementById('inbox-title'); if (el) el.focus(); }
+    if (open && !TB.device.isPhone) { const el = document.getElementById('inbox-title'); if (el) el.focus(); } // no surprise keyboard on phones
     else if (root.contains(document.activeElement) && b) b.focus();
   }
 
