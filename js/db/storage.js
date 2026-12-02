@@ -456,9 +456,12 @@
   }
 
   // Picks up changes made elsewhere when nothing local is pending.
+  let checking = false, lastCheck = 0;
   async function check() {
-    if (!adapter || !adapter.head || meta.dirty || pushing || readOnly) return;
+    if (checking || !adapter || !adapter.head || meta.dirty || pushing || readOnly) return;
     if (lastError && !transient(lastError)) return;
+    checking = true;
+    lastCheck = Date.now();
     try {
       const hd = await adapter.head();
       if (meta.dirty || pushing) return;
@@ -470,8 +473,17 @@
       lastError = e.name === 'NotFoundError' ? gone() : e;
       if (!quiet(e)) console.warn('[TB.storage] check failed', e.name, e.message);
       status();
+    } finally {
+      checking = false;
     }
   }
+  // Periodic check (one small metadata request): only on screen and online, and never under an open
+  // dialog or a drag, so a pull can't swap the data out from under an edit in progress.
+  setInterval(() => {
+    if (Date.now() - lastCheck < TB.config.SYNC_CHECK_MS || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    if (document.querySelector('dialog[open]') || (TB.drag && TB.drag.active)) return;
+    check();
+  }, 1000);
 
   // Save everything now (before handing the tab over, closing, or updating the app).
   async function flush() {

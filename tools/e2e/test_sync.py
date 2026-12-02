@@ -81,6 +81,20 @@ A.js("window.dispatchEvent(new Event('focus'))")
 A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Offline edit')", 5)
 T.check("other device pulls on focus with a toast", "Updated from Drive" in A.js("document.getElementById('toasts').textContent"))
 
+# ---- periodic check: no focus event needed (interval shortened for the test) ----
+A.js("TB.config.SYNC_CHECK_MS = 1000")
+add(B, "Seen by the timer"); B.js("TB.storage.flush()"); wait_synced(B)
+A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Seen by the timer')", 8)
+T.check("periodic check pulls another device's change without focus", True)
+A.js("TB.dom.modal({title: 'x', build(d) {}}); 0"); time.sleep(0.2)
+add(B, "Not under a dialog"); B.js("TB.storage.flush()"); wait_synced(B)
+time.sleep(3)
+T.check("periodic check waits while a dialog is open", not A.js("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Not under a dialog')"))
+A.js("document.querySelector('dialog[open]').close('')")
+A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Not under a dialog')", 8)
+T.check("…and pulls once the dialog closes", True)
+A.js("TB.config.SYNC_CHECK_MS = 20000")
+
 
 # ---- conflicts: both changed ----
 def conflict(n):
