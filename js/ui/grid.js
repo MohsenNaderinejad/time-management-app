@@ -114,6 +114,8 @@
     const cal = h('div', {
       class: 'cal', style: { '--cols': dates.length, '--slot-min': g.slot },
     },
+    // Phone, today: overdue + next deadlines with live countdowns (7.9).
+    TB.device.isPhone && st.view === 'day' && dates[0] === today ? TB.deadlinesUI.todayCard() : null,
     h('div', { class: 'cal-head' }, h('div', { class: 'cal-corner' }), heads),
     // All-day lane (all-day deadlines now; holidays and term bands later). Only shown when something is in it.
     allDay.length ? h('div', { class: 'cal-allday', role: 'group', 'aria-label': 'All day' }, h('div', { class: 'cal-corner cal-allday-label' }, 'All day'),

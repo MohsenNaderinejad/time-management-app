@@ -422,3 +422,18 @@ kbd, .kbd {
 }
 .dl-countdown { font: 600 var(--fs-24)/1.2 var(--font-serif); color: var(--tier); }
 .dl-notes { white-space: pre-line; }
+.dl-time-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.dl-live { font-size: var(--fs-12); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.chip-toggles { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.rem-toggle { min-width: 44px; height: 32px; }
+.rem-custom { align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
+.rem-custom .input { width: 6em; } .rem-custom .select { width: auto; }
+.dl-today { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--surface); }
+.dl-today-row {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-sm); font: inherit; font-size: var(--fs-14); color: var(--text); text-align: left; cursor: pointer;
+  background: color-mix(in srgb, var(--tier) 12%, var(--surface));
+}
+.dl-today-row svg { flex: none; color: var(--tier); }
+.dl-today-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dl-today-row .num { font-variant-numeric: tabular-nums; font-size: var(--fs-13); }

@@ -243,6 +243,10 @@ CREATE INDEX idx_tasks_deadline ON tasks(deadline_id);
     calendar: 'gregorian', // main calendar: 'gregorian' | 'persian' (the other one is shown small)
     work_days: [6, 0, 1, 2, 3], // Sat–Wed: what 'every workday' means
     default_deadline_tz: 'Asia/Tehran',
+    // Minutes before a deadline, per kind (7.8). They become VALARMs in the calendar export.
+    reminder_defaults: { exam: [10080, 1440, 120], homework: [2880, 360], contest: [10080, 1440, 360, 60], application: [10080, 1440, 360, 60],
+      bill: [4320, 1440], birthday: [10080, 1440], other: [1440] },
+    reminder_hour: 9, // all-day reminders ring at this hour, local
   };
 
   const SEED_CATEGORIES = [

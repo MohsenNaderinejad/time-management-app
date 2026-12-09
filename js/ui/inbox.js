@@ -215,7 +215,7 @@
     if (b) { b.append(icon('inbox')); b.addEventListener('click', toggle); b.setAttribute('aria-pressed', 'true'); }
     render();
   });
-  for (const evt of ['data:changed', 'db:replaced']) TB.bus.on(evt, () => requestAnimationFrame(render));
+  for (const evt of ['data:changed', 'db:replaced', 'deadlines:tier']) TB.bus.on(evt, () => requestAnimationFrame(render));
 
   TB.inbox = { render, toggle, show, get tab() { return tab; }, focusAdd: () => { if (tab !== 'inbox') setTab('inbox'); if (document.getElementById('app').dataset.sidebar !== 'open') toggle(); else document.getElementById('inbox-title').focus(); } };
 })();

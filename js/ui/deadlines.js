@@ -13,6 +13,8 @@
     paperwork: 'Paperwork', renewal: 'Renewal', birthday: 'Birthday', event: 'Event', milestone: 'Milestone', other: 'Other' };
   const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'], ['later', 'Later']];
   const PRIO = ['', 'Highest', 'High', 'Normal', 'Low'];
+  const REM_PRESETS = [10080, 4320, 1440, 360, 120, 60, 30];
+  const remLabel = (m) => (m % 1440 === 0 ? m / 1440 + 'd' : m % 60 === 0 ? m / 60 + 'h' : m + 'm');
   let showClosed = false;
 
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -46,7 +48,9 @@
           d.hardness === 'soft' && !d.informational ? h('span', null, 'soft') : null,
           d.informational ? h('span', null, 'info') : null,
           c ? h('span', null, c.name) : null),
-        h('span', { class: 'chip dl-chip num', 'data-tier': t }, DL.chip(d, now, zone()))),
+        h('div', { class: 'dl-time-row' },
+          h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-countdown': String(d.id), 'data-countdown-mode': 'chip' }, DL.chip(d, now, zone())),
+          open ? h('span', { class: 'dl-live num', 'data-countdown': String(d.id), 'data-countdown-mode': 'full', 'aria-hidden': 'true' }, '') : null)),
       h('div', { class: 'deadline-actions' },
         t === 'overdue' ? [btn('Submitted late', null, () => setStatus(d, 'submitted')), btn('Mark missed', null, () => setStatus(d, 'missed'))]
           : open ? btn('Mark done', 'check', () => setStatus(d, 'done')) : btn('Reopen', null, () => setStatus(d, 'open')),
@@ -62,12 +66,14 @@
     for (const d of all) by.get(DL.group(d, now, z, we)).push(d);
     const closed = by.get('closed').sort((a, b) => b.due_ts - a.due_ts);
     const openCount = all.length - closed.length;
+    TB.bus.emit('deadlines:rendered');
     const sections = GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) =>
       h('section', { class: 'dl-group', 'aria-label': label },
         h('h3', { class: 'inbox-section-title' + (k === 'overdue' ? ' is-overdue' : '') }, h('span', null, label + ' · ' + by.get(k).length)),
         h('ul', null, by.get(k).map((d) => rowEl(d, now)))));
     return [
       h('div', { class: 'dl-toolbar' },
+        all.length ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-export', onclick: exportDialog, title: 'Put deadlines and their reminders in your phone or computer calendar' }, icon('download', 14), 'Export to calendar') : null,
         h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'dl-new', onclick: () => openDialog(null) }, icon('plus', 14), 'New deadline')),
       openCount ? sections : h('p', { class: 'empty' }, 'Nothing due. Add exams, homework, bills and other dates that must not slip.'),
       closed.length ? h('div', { class: 'inbox-section-title' },
@@ -87,7 +93,7 @@
       title: d.title,
       build(dlg) {
         dlg.append(h('div', { class: 'dlg-body stack' },
-          h('p', { class: 'dl-countdown num', 'data-tier': t }, !DL.isOpen(d) ? DL.chip(d, now, zone()) : (x.overdue && !d.informational ? 'Overdue by ' : x.overdue ? 'Passed ' : '') + DL.full(DL.instant(d) - now)),
+          h('p', { class: 'dl-countdown num', 'data-tier': t, 'data-countdown': String(d.id), 'data-countdown-mode': 'full', role: 'timer', 'aria-live': 'off' }, !DL.isOpen(d) ? DL.chip(d, now, zone()) : (x.overdue && !d.informational ? 'Overdue by ' : x.overdue ? 'Passed ' : '') + DL.full(DL.instant(d) - now)),
           h('p', null, DL.dueText(d, zone())),
           h('p', { class: 'field-hint' }, [KIND_LABEL[d.kind], d.informational ? 'informational' : d.hardness, PRIO[d.priority] + ' priority', d.effort_min ? '~' + D.fmtDuration(d.effort_min) : ''].filter(Boolean).join(' · ')),
           d.location ? h('p', null, d.location) : null,
@@ -97,8 +103,56 @@
           h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); openDialog(d); } }, 'Edit'),
           DL.isOpen(d) ? h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => { dlg.close(''); setStatus(d, 'done'); } }, 'Mark done')
             : h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => dlg.close('') }, 'Close')));
+        TB.bus.emit('deadlines:rendered');
       },
     });
+  }
+
+  // ---------- Export to calendar (7.10) ----------
+  // The only way reminders reach a closed app: the phone calendar rings the VALARMs.
+  function exportDialog() {
+    const fmt = h('select', { class: 'select', id: 'ics-format' },
+      h('option', { value: 'event' }, 'Events (alarms work on most phones)'), h('option', { value: 'todo' }, 'To-dos (VTODO; support varies)'));
+    return modal({
+      title: 'Export to calendar',
+      build(dlg) {
+        dlg.append(h('div', { class: 'dlg-body stack' },
+          h('p', null, 'Makes an .ics file with your open deadlines for the next 12 months and their reminders. Open it with your calendar app; its alarms ring even when Timebox is closed.'),
+          h('p', { class: 'field-hint' }, 'It is a snapshot: export again after changes. Some calendars add duplicates on re-import; others update by UID.'),
+          h('div', { class: 'field' }, h('label', { for: 'ics-format' }, 'Format'), fmt)),
+        h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
+          h('button', { type: 'button', class: 'btn btn-primary', id: 'ics-go', onclick: () => { dlg.close(''); exportIcs(fmt.value === 'todo').catch(TB.app.fail); } }, 'Export')));
+      },
+    });
+  }
+  // Open deadlines due in the next 12 months (overdue open ones too: they still need doing).
+  function icsText(vtodo, now) {
+    const until = now + 366 * 864e5;
+    const items = R.listDeadlines().filter((d) => DL.isOpen(d) && (d.due_ts || DL.instant(d)) <= until);
+    return TB.ics.exportDeadlines(items, { now, zone: zone(), vtodo, reminderHour: st.settings.reminder_hour });
+  }
+  async function exportIcs(vtodo) {
+    const name = 'timebox-deadlines-' + D.today() + '.ics';
+    const text = icsText(vtodo, Date.now());
+    const file = typeof File === 'function' ? new File([text], name, { type: 'text/calendar' }) : null;
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Timebox deadlines' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    TB.storage.download(text, name, 'text/calendar');
+  }
+
+  // ---------- Phone: Today card (overdue + next 3, live) ----------
+  function todayCard() {
+    const now = Date.now();
+    const list = R.listDeadlines().filter((d) => DL.isOpen(d) && !(d.informational && DL.instant(d) <= now));
+    const overdue = list.filter((d) => DL.instant(d) <= now);
+    const next = list.filter((d) => DL.instant(d) > now && DL.instant(d) - now < 7 * 864e5).slice(0, 3);
+    if (!overdue.length && !next.length) return null;
+    return h('section', { class: 'dl-today', 'aria-label': 'Deadlines' },
+      overdue.concat(next).map((d) => h('button', { type: 'button', class: 'dl-today-row', 'data-tier': DL.tier(d, now), onclick: () => detail(d) },
+        icon('flag', 12), h('span', { class: 'dl-today-title' }, d.title),
+        h('span', { class: 'num', 'data-countdown': String(d.id), 'data-countdown-mode': 'chip', 'data-tier': DL.tier(d, now) }, DL.chip(d, now, zone())))));
   }
 
   // ---------- Dialog ----------
@@ -134,6 +188,26 @@
       location: h('input', { class: 'input', id: 'dl-loc', value: v.location }),
       notes: h('textarea', { class: 'textarea', id: 'dl-notes', rows: '3' }, v.notes),
     };
+    // Reminders: offsets in minutes before the deadline. They become alarms in the exported calendar file (7.10).
+    const kindDefaults = (k) => (st.settings.reminder_defaults[k] || st.settings.reminder_defaults.other || [1440]).slice();
+    let rem = new Set(d ? JSON.parse(d.reminders || '[]') : kindDefaults(v.kind));
+    let remTouched = !!d;
+    const remBox = h('div', { class: 'chip-toggles', role: 'group', 'aria-labelledby': 'dl-rem-label' });
+    const remCustom = h('input', { class: 'input', id: 'dl-rem-n', type: 'number', min: '1', placeholder: 'e.g. 4', 'aria-label': 'Custom reminder amount' });
+    const remUnit = h('select', { class: 'select', id: 'dl-rem-unit', 'aria-label': 'Custom reminder unit' }, [['1440', 'days'], ['60', 'hours'], ['1', 'minutes']].map(([v2, l]) => h('option', { value: v2 }, l)));
+    function drawRem() {
+      const all = [...new Set([...REM_PRESETS, ...rem])].sort((a, b) => b - a);
+      remBox.replaceChildren(...all.map((o) => h('button', { type: 'button', class: 'day-toggle rem-toggle', 'aria-pressed': String(rem.has(o)), 'data-min': String(o),
+        onclick: () => { remTouched = true; if (rem.has(o)) rem.delete(o); else rem.add(o); drawRem(); } }, remLabel(o))));
+    }
+    f.kind.addEventListener('change', () => { if (!remTouched) { rem = new Set(kindDefaults(f.kind.value)); drawRem(); } });
+    const addCustom = () => {
+      const n = Math.round(+remCustom.value) * +remUnit.value;
+      if (!(n > 0 && n <= 60 * 1440)) return;
+      remTouched = true; rem.add(n); remCustom.value = ''; drawRem();
+    };
+    remCustom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } });
+    drawRem();
     const dateHint = h('span', { class: 'field-hint', id: 'dl-date-hint', 'aria-live': 'polite' });
     const zoneHint = h('span', { class: 'field-hint', id: 'dl-zone-hint', 'aria-live': 'polite' });
     const err = h('p', { class: 'field-error', role: 'alert', id: 'dl-error' });
@@ -172,6 +246,9 @@
           h('div', { class: 'row' }, field('dl-hard', 'Type', f.hard), field('dl-effort', 'Effort (min)', f.effort)),
           h('label', { class: 'radio-row' }, f.info, 'Informational (an event or result day: countdown only, no effort)'),
           field('dl-cat', 'Category', f.cat),
+          h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'dl-rem-label' }, 'Remind me before'), remBox,
+            h('div', { class: 'row rem-custom' }, remCustom, remUnit, h('button', { type: 'button', class: 'btn btn-sm', onclick: addCustom }, 'Add')),
+            h('span', { class: 'field-hint' }, 'Alarms ring from your calendar app after Export to calendar; Timebox cannot alert you while it is closed.')),
           h('details', { class: 'repeat-advanced', open: !!(v.url || v.location || v.notes) }, h('summary', null, 'Link, place, notes'),
             h('div', { class: 'stack' }, field('dl-url', 'Link', f.url), field('dl-loc', 'Location', f.location), field('dl-notes', 'Notes', f.notes))),
           err);
@@ -184,6 +261,7 @@
             title: f.title.value, kind: f.kind.value, due_date: f.date.value, due_min: f.time.value ? minOf(f.time.value) : null, tz: tzValue(),
             hardness: f.hard.value, informational: f.info.checked ? 1 : 0, priority: +f.prio.value, effort_min: effort,
             category_id: f.cat.value ? +f.cat.value : null, url: f.url.value.trim(), location: f.location.value.trim(), notes: f.notes.value,
+            reminders: JSON.stringify([...rem].sort((a, b) => b - a)),
           };
           try {
             if (isNew) {
@@ -230,5 +308,5 @@
       list.length > 2 ? h('span', { class: 'month-more' }, '+' + (list.length - 2)) : null);
   }
 
-  TB.deadlinesUI = { panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips };
+  TB.deadlinesUI = { panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog };
 })();

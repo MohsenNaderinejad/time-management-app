@@ -18,6 +18,7 @@
 <script defer src="../js/domain/recurrence.js"></script>
 <script defer src="legacy/recurrence-v1.js"></script>
 <script defer src="../js/domain/deadlines.js"></script>
+<script defer src="../js/domain/ics.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
@@ -375,6 +376,42 @@ window.addEventListener('DOMContentLoaded', () => {
     const g = (date, min) => DLN.group(dl({ due_date: date, due_min: min, tz: 'UTC' }), now, 'UTC', '2027-01-24');
     eq([g('2027-01-18', 1000), g('2027-01-18', 60), g('2027-01-19', 60), g('2027-01-24', 60), g('2027-01-25', 60)], ['today', 'overdue', 'tomorrow', 'week', 'later']);
     eq(DLN.group(dl({ status: 'done' }), now, 'UTC', '2027-01-24'), 'closed');
+  });
+
+  // ---------- ics export ----------
+  const ICS = TB.ics;
+  const icsOf = (items, o) => ICS.exportDeadlines(items, Object.assign({ now: Date.UTC(2026, 11, 6, 10), zone: 'Asia/Tehran', vtodo: false, reminderHour: 9 }, o));
+  const neurips = { id: 42, title: 'NeurIPS full paper', due_date: '2027-05-15', due_min: 1439, tz: TB.tz.AOE, status: 'open', reminders: '[1440]', location: '', url: '' };
+  test('ics: 7.10 example lines (VEVENT, UTC instant, two-clock description, alarm)', () => {
+    const t = icsOf([neurips]);
+    for (const line of ['BEGIN:VEVENT', 'UID:dl-42@timebox', 'DTSTAMP:20261206T100000Z', 'DTSTART:20270516T115900Z', 'SUMMARY:NeurIPS full paper (deadline)',
+      'DESCRIPTION:Due 2027-05-15 23:59 AoE = 2027-05-16 15:29 Tehran', 'X-TIMEBOX-TZ:Etc/GMT+12', 'BEGIN:VALARM', 'ACTION:DISPLAY',
+      'DESCRIPTION:1 day left: NeurIPS full paper', 'TRIGGER:-PT1440M', 'END:VALARM', 'END:VEVENT'])
+      ok(t.includes('\r\n' + line + '\r\n'), 'missing ' + line);
+    ok(t.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n') && t.endsWith('END:VCALENDAR\r\n'));
+    ok(!/[^\r]\n/.test(t), 'every line ends in CRLF');
+  });
+  test('ics: all-day uses DATE values and "1 day before at 09:00" = -PT15H', () => {
+    const t = icsOf([Object.assign({}, neurips, { due_min: null, tz: 'Asia/Tehran' })]);
+    ok(t.includes('DTSTART;VALUE=DATE:20270515\r\nDTEND;VALUE=DATE:20270516\r\n'));
+    ok(t.includes('TRIGGER:-PT15H\r\n'));
+    eq([ICS.trigger({ due_min: null }, 4320, 9), ICS.trigger({ due_min: null }, 360, 9), ICS.trigger({ due_min: 600 }, 360, 9)], [3780, 900, 360]);
+  });
+  test('ics: VTODO uses DUE, STATUS, RELATED=END and effort', () => {
+    const t = icsOf([Object.assign({}, neurips, { status: 'extended', effort_min: 240 })], { vtodo: true });
+    ok(t.includes('BEGIN:VTODO\r\n') && t.includes('DUE:20270516T115900Z\r\n') && t.includes('STATUS:NEEDS-ACTION\r\n'));
+    ok(t.includes('TRIGGER;RELATED=END:-PT1440M\r\n') && t.includes('X-TIMEBOX-EFFORT-MIN:240\r\n') && !t.includes('DTSTART'));
+    ok(icsOf([Object.assign({}, neurips, { status: 'submitted' })], { vtodo: true }).includes('STATUS:COMPLETED'));
+  });
+  test('ics: TEXT escaping and 75-octet folding that never splits a UTF-8 character', () => {
+    eq(ICS.esc('a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne');
+    const enc = new TextEncoder();
+    for (const s of ['x'.repeat(200), 'SUMMARY:' + 'تکلیف '.repeat(30), 'DESCRIPTION:' + '😀'.repeat(40)]) {
+      const lines = ICS.fold(s).split('\r\n');
+      ok(lines.every((l) => enc.encode(l).length <= 75), 'line too long');
+      ok(lines.slice(1).every((l) => l[0] === ' '), 'continuation starts with a space');
+      eq(lines.map((l, i) => (i ? l.slice(1) : l)).join(''), s);
+    }
   });
 
   // ---------- stats ----------

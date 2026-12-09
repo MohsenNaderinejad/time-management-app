@@ -28,6 +28,7 @@
     if (!int(s.pomodoro_break_min) || s.pomodoro_break_min < 1 || s.pomodoro_break_min > 30) return 'Break length must be 1–30 minutes.';
     if (!Array.isArray(s.work_days) || !s.work_days.length || s.work_days.some((x) => !int(x) || x < 0 || x > 6)) return 'Pick at least one work day.';
     if (!TB.tz.isValidZone(s.default_deadline_tz)) return 'Unknown time zone for deadlines.';
+    if (!int(s.reminder_hour) || s.reminder_hour < 0 || s.reminder_hour > 23) return 'Reminder hour must be 0–23.';
     return '';
   }
 
@@ -43,6 +44,7 @@
       default_block_min: num('set-default', s.default_block_min, 15, 240, 15),
       pomodoro_work_min: num('set-work', s.pomodoro_work_min, 5, 90),
       pomodoro_break_min: num('set-break', s.pomodoro_break_min, 1, 30),
+      reminder_hour: select('set-remhour', s.reminder_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
       default_deadline_tz: select('set-dltz', s.default_deadline_tz, [...new Set(['Asia/Tehran', TB.tz.AOE, 'UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, s.default_deadline_tz])]
         .map((z) => [z, z === TB.tz.AOE ? 'AoE (UTC−12)' : TB.tz.label(z)])),
     };
@@ -86,6 +88,7 @@
             field('set-work', 'Focus length (min)', c.pomodoro_work_min),
             field('set-break', 'Break length (min)', c.pomodoro_break_min),
             field('set-dltz', 'Deadline time zone', c.default_deadline_tz, 'New deadlines start in this zone; each one can pick its own'),
+            field('set-remhour', 'All-day reminders at', c.reminder_hour, 'Timebox cannot alert you while it is closed: use Deadlines → Export to calendar, and your calendar app rings the reminders'),
             h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-workdays-label' }, 'Work days'),
               h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),
               h('span', { class: 'field-hint' }, 'What "every workday" means'))),

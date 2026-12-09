@@ -535,8 +535,8 @@
 
   // ---------- Export / import ----------
   function exportFile() { download(TB.sqlite.exportBytes(), 'timebox-' + D.today() + '.sqlite'); }
-  function download(bytes, name) {
-    const blob = new Blob([bytes], { type: 'application/x-sqlite3' });
+  function download(bytes, name, type) {
+    const blob = new Blob([bytes], { type: type || 'application/x-sqlite3' });
     const a = TB.dom.h('a', { href: URL.createObjectURL(blob), download: name });
     document.body.append(a);
     a.click();
@@ -611,7 +611,7 @@
   TB.storage = {
     probe, reconnect, createNew, openExisting, importCopy, saveAs, startLocal, startDrive, openDrive, createInDrive, syncNow,
     retry: () => { lastError = null; if (!adapter.push) { localPending = true; return saveLocal(); } meta.dirty = true; return push(); },
-    exportFile, importReplace, listSnapshots, restoreSnapshot, flush, takeOver, decide,
+    exportFile, download, importReplace, listSnapshots, restoreSnapshot, flush, takeOver, decide,
     switchToDrive, signOut, listCopies, previewCopy, replaceWithCopy, deleteCopy,
     get fileName() { return adapter ? adapter.name : ''; },
     get mode() { return adapter ? adapter.kind : null; },

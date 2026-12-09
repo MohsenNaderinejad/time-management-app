@@ -77,7 +77,7 @@
     if (TB.tz.staleTzdata() && !warned) TB.toast.show({ text: "This device's time zone data is outdated: Tehran deadline times may be off by an hour. Update the system or browser.", ms: 15000 });
   });
   TB.bus.on('db:replaced', () => { st.load(); TB.bus.emit('settings:changed'); queueRender(); });
-  for (const evt of ['data:changed', 'view:changed', 'settings:changed']) TB.bus.on(evt, queueRender);
+  for (const evt of ['data:changed', 'view:changed', 'settings:changed', 'deadlines:tier']) TB.bus.on(evt, queueRender);
 
   // The grid repaints its now-line itself; re-render at midnight so "today" moves.
   let lastDay = D.today();

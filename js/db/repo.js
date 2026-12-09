@@ -148,6 +148,9 @@
     const days = out.work_days;
     if (!Array.isArray(days) || !days.length || days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) out.work_days = D0.work_days;
     if (TB.tz && !TB.tz.isValidZone(out.default_deadline_tz)) out.default_deadline_tz = D0.default_deadline_tz;
+    if (!Number.isInteger(out.reminder_hour) || out.reminder_hour < 0 || out.reminder_hour > 23) out.reminder_hour = D0.reminder_hour;
+    const rd = out.reminder_defaults;
+    if (!rd || typeof rd !== 'object' || Array.isArray(rd) || Object.values(rd).some((l) => !Array.isArray(l) || l.some((o) => !(Number.isInteger(o) && o > 0)))) out.reminder_defaults = D0.reminder_defaults;
     return out;
   }
   function setSettings(patch) {
@@ -432,14 +435,19 @@
     if (!TB.tz.isValidZone(r.tz)) throw new Error('Unknown time zone ' + r.tz);
     if (!(Number.isInteger(r.priority) && r.priority >= 1 && r.priority <= 4)) throw new Error('Priority must be 1 to 4.');
     if (r.effort_min != null && !(Number.isInteger(r.effort_min) && r.effort_min > 0)) throw new Error('Effort must be a positive number of minutes.');
+    let rem;
+    try { rem = JSON.parse(r.reminders); } catch (_) { rem = null; }
+    if (!Array.isArray(rem) || rem.some((o) => !(Number.isInteger(o) && o > 0 && o <= 60 * 1440))) throw new Error('Reminders must be minutes before the deadline (up to 60 days).');
     r.due_ts = DL().instant(r);
     return r;
   }
   function createDeadline(d) {
     return group({ kind: 'create', label: 'Added deadline ' + q(String(d.title).trim()) }, () => {
       const ts = now();
-      const tz = getSettings().default_deadline_tz;
-      return insertRow('deadlines', deadlineRow(Object.assign({ kind: 'other', tz, hardness: 'hard', informational: 0, priority: 2, status: 'open', notes: '', url: '', location: '', created_at: ts, updated_at: ts }, d)));
+      const set = getSettings();
+      const kind = d.kind || 'other';
+      const reminders = JSON.stringify(set.reminder_defaults[kind] || set.reminder_defaults.other || []);
+      return insertRow('deadlines', deadlineRow(Object.assign({ kind: 'other', tz: set.default_deadline_tz, reminders, hardness: 'hard', informational: 0, priority: 2, status: 'open', notes: '', url: '', location: '', created_at: ts, updated_at: ts }, d)));
     });
   }
   function updateDeadline(id, patch) {
