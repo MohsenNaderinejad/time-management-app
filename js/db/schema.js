@@ -228,6 +228,75 @@ CREATE INDEX idx_blocks_deadline ON blocks(deadline_id);
 CREATE INDEX idx_tasks_deadline ON tasks(deadline_id);
 `,
     },
+    {
+      version: 7,
+      // Semesters and the academic calendar (PROMPTv3 8.2). Additive only.
+      up: `
+CREATE TABLE academic_years (id INTEGER PRIMARY KEY, label TEXT NOT NULL,
+  start_date TEXT NOT NULL, end_date TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE TABLE terms (id INTEGER PRIMARY KEY,
+  year_id INTEGER NOT NULL REFERENCES academic_years(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'semester' CHECK (kind IN ('semester','quarter','summer','intersession')),
+  start_date TEXT NOT NULL, end_date TEXT NOT NULL, instr_start TEXT NOT NULL, instr_end TEXT NOT NULL,
+  wkst INTEGER NOT NULL CHECK (wkst BETWEEN 0 AND 6),
+  week_anchor TEXT NOT NULL,
+  rotation_weeks INTEGER NOT NULL DEFAULT 2 CHECK (rotation_weeks BETWEEN 1 AND 4),
+  week1_slot INTEGER NOT NULL DEFAULT 1,
+  week_counting TEXT NOT NULL DEFAULT 'calendar' CHECK (week_counting IN ('calendar','skip_breaks')),
+  notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  CHECK (start_date <= instr_start AND instr_start <= instr_end AND instr_end <= end_date),
+  CHECK (week1_slot BETWEEN 1 AND rotation_weeks)) STRICT;
+CREATE TABLE term_periods (id INTEGER PRIMARY KEY,
+  term_id INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('registration','add_drop','withdrawal','midterms','reading','finals','grading','break','other')),
+  title TEXT NOT NULL DEFAULT '', start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+  suppresses_classes INTEGER NOT NULL DEFAULT 0 CHECK (suppresses_classes IN (0,1)),
+  deadline_id INTEGER REFERENCES deadlines(id) ON DELETE SET NULL, CHECK (end_date >= start_date)) STRICT;
+CREATE TABLE day_overrides (id INTEGER PRIMARY KEY, date TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('holiday','closure','follows')),
+  follows_weekday INTEGER CHECK (follows_weekday BETWEEN 0 AND 6),
+  term_id INTEGER REFERENCES terms(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','solar','csv','ics')), ext_uid TEXT,
+  CHECK ((kind = 'follows') = (follows_weekday IS NOT NULL))) STRICT;
+CREATE TABLE courses (id INTEGER PRIMARY KEY,
+  term_id INTEGER NOT NULL REFERENCES terms(id) ON DELETE CASCADE,
+  code TEXT NOT NULL DEFAULT '', title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  instructor TEXT NOT NULL DEFAULT '', credits REAL NOT NULL DEFAULT 3 CHECK (credits >= 0),
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  final_grade REAL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL) STRICT;
+CREATE TABLE class_meetings (id INTEGER PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT 'lecture' CHECK (type IN ('lecture','lab','ta','tutorial','other')),
+  weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+  start_min INTEGER NOT NULL CHECK (start_min BETWEEN 0 AND 1439), end_min INTEGER NOT NULL CHECK (end_min BETWEEN 1 AND 1440),
+  room TEXT NOT NULL DEFAULT '', instructor TEXT NOT NULL DEFAULT '',
+  rotation_slot INTEGER CHECK (rotation_slot IS NULL OR rotation_slot >= 1),
+  valid_from TEXT, valid_to TEXT, CHECK (end_min > start_min)) STRICT;
+CREATE TABLE meeting_exceptions (id INTEGER PRIMARY KEY,
+  meeting_id INTEGER NOT NULL REFERENCES class_meetings(id) ON DELETE CASCADE,
+  orig_date TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('cancel','edit','extra')),
+  new_date TEXT, new_start INTEGER, new_end INTEGER, room TEXT,
+  status TEXT CHECK (status IS NULL OR status IN ('planned','done','skipped')), note TEXT NOT NULL DEFAULT '',
+  CHECK ((kind = 'extra') = (orig_date IS NULL)),
+  CHECK (kind <> 'extra' OR (new_date IS NOT NULL AND new_start IS NOT NULL AND new_end IS NOT NULL)),
+  UNIQUE (meeting_id, orig_date)) STRICT;
+CREATE TABLE assessments (id INTEGER PRIMARY KEY,
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('quiz','midterm','final','assignment','project','presentation','other')),
+  title TEXT NOT NULL, weight_pct REAL NOT NULL DEFAULT 0 CHECK (weight_pct BETWEEN 0 AND 100),
+  max_score REAL NOT NULL DEFAULT 20 CHECK (max_score > 0), score REAL CHECK (score IS NULL OR score >= 0),
+  duration_min INTEGER, room TEXT NOT NULL DEFAULT '',
+  deadline_id INTEGER REFERENCES deadlines(id) ON DELETE SET NULL,
+  block_id INTEGER REFERENCES blocks(id) ON DELETE SET NULL,
+  notes TEXT NOT NULL DEFAULT '') STRICT;
+ALTER TABLE deadlines ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL;
+CREATE INDEX idx_day_overrides_date ON day_overrides(date);
+CREATE INDEX idx_meetings_course ON class_meetings(course_id);
+CREATE INDEX idx_term_periods ON term_periods(term_id, start_date);
+`,
+    },
   ];
 
   const SETTINGS_DEFAULTS = {
@@ -251,6 +320,7 @@ CREATE INDEX idx_tasks_deadline ON tasks(deadline_id);
     plan_window_start: null, plan_window_end: null,
     hard_buffer_pct: 20, risk_k: 0.5,
     plan_chunk_min: 30, plan_chunk_max: 120, plan_strategy: 'spread',
+    weekend_days: [5], // shaded in the grid (8.4); Friday, Thursday optional
   };
 
   const SEED_CATEGORIES = [

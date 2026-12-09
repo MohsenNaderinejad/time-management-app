@@ -13,12 +13,15 @@
 <script defer src="../js/core/bus.js"></script>
 <script defer src="../js/core/dates.js"></script>
 <script defer src="../js/core/tz.js"></script>
+<script defer src="../js/core/jalali.js"></script>
 <script defer src="../js/domain/rrule.js"></script>
 <script defer src="../js/domain/nlrepeat.js"></script>
 <script defer src="../js/domain/recurrence.js"></script>
 <script defer src="legacy/recurrence-v1.js"></script>
 <script defer src="../js/domain/deadlines.js"></script>
 <script defer src="../js/domain/ics.js"></script>
+<script defer src="../js/domain/academic.js"></script>
+<script defer src="fixtures/atu-1405.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
@@ -481,6 +484,85 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(DLN.planWindow(d, Date.UTC(2027, 0, 10, 9, 30), 'UTC', set), null);
     eq(DLN.windowDays({ from: { date: '2027-01-08', min: 720 }, to: { date: '2027-01-10', min: 540 } }, 480, 1080),
       [{ date: '2027-01-08', lo: 720, hi: 1080 }, { date: '2027-01-09', lo: 480, hi: 1080 }, { date: '2027-01-10', lo: 480, hi: 540 }]);
+  });
+
+  // ---------- Jalali input (8.4) ----------
+  test('jalali: spec conversions, leap Esfand, input forms', () => {
+    const J = TB.jalali;
+    eq([J.toGregorian(1405, 6, 28), J.toGregorian(1405, 10, 15), J.toGregorian(1405, 11, 24), J.toGregorian(1405, 12, 29), J.toGregorian(1406, 1, 1), J.toGregorian(1403, 12, 30), J.toGregorian(1395, 1, 23)],
+      ['2026-09-19', '2027-01-05', '2027-02-13', '2027-03-20', '2027-03-21', '2025-03-20', '2016-04-11']);
+    eq([J.toGregorian(1405, 12, 30), J.toGregorian(1405, 7, 31), J.toGregorian(1405, 13, 1)], [null, null, null]);
+    eq([J.parseInput('1405/06/28'), J.parseInput('1405-6-28'), J.parseInput('۱۴۰۵/۰۶/۲۸'), J.parseInput('2026-09-19'), J.parseInput('2026-02-30'), J.parseInput('soon')],
+      ['2026-09-19', '2026-09-19', '2026-09-19', '2026-09-19', null, null]);
+  });
+  test('jalali: every day of 1390..1420 round-trips through Intl', () => {
+    let bad = 0, n = 0;
+    for (let y = 1390; y <= 1420; y++) for (let m = 1; m <= 12; m++) for (let d = 1; d <= TB.jalali.monthLength(y, m); d++) {
+      const g = TB.jalali.toGregorian(y, m, d), p = D.jParts(g);
+      n++; if (p.y !== y || p.m !== m || p.d !== d) bad++;
+    }
+    eq([bad, n > 11000], [0, true]);
+  });
+
+  // ---------- academic calendar (8.3, 8.8 ATU 1405 fixture) ----------
+  const ATU = TB.fixtures.atu1405, AC = TB.academic;
+  function atuTerm(i, extra) {
+    const f = ATU.terms[i];
+    const t = Object.assign({ id: i + 1, wkst: 6, rotation_weeks: 2, week1_slot: 1, week_counting: 'calendar' }, f, extra);
+    t.week_anchor = AC.weekAnchor(t.instr_start, t.wkst);
+    const ctx = { periods: f.periods.map((p, k) => Object.assign({ id: k + 1, term_id: t.id, title: '', suppresses_classes: 0 }, p)), overrides: [], meetings: [], exceptions: [] };
+    return { t, ctx };
+  }
+  const meeting = (id, weekday, extra) => Object.assign({ id, course_id: 1, type: 'lecture', weekday, start_min: 600, end_min: 690, room: 'B204', rotation_slot: null, valid_from: null, valid_to: null }, extra);
+  test('academic: ATU semester 1 starts Sat 19 Sep, week 2 is even, the last class is the withdrawal day', () => {
+    const { t, ctx } = atuTerm(0);
+    ctx.meetings = [meeting(1, 6), meeting(2, 2)]; // Saturday, Tuesday
+    const s = AC.sessions(t, ctx, '2026-09-01', '2027-02-28');
+    eq(s[0].date, '2026-09-19');
+    eq([AC.weekIndex(t, '2026-09-26', ctx), AC.slot(t, '2026-09-26', ctx), AC.weekLabel(t, '2026-09-26', ctx).text], [2, 2, 'Week 2 · even (زوج)']);
+    eq(s[s.length - 1].date, '2027-01-05'); // Tuesday 1405-10-15
+    eq(ctx.periods.find((p) => p.kind === 'withdrawal').start_date, '2027-01-05');
+    ok(s.every((x) => x.locked && x.source === 'class' && x.key === 'm' + x.meeting_id + ':' + x.orig_date));
+  });
+  test('academic: Nowruz break suppresses classes; Sat 3 Apr is week 8 by calendar, week 6 skipping breaks', () => {
+    const { t, ctx } = atuTerm(1);
+    ctx.meetings = [0, 1, 2, 3, 4, 5, 6].map((wd) => meeting(wd + 1, wd));
+    eq(AC.sessions(t, ctx, '2027-03-20', '2027-04-02'), []);
+    eq(AC.weekIndex(t, '2027-04-03', ctx), 8);
+    const sk = atuTerm(1, { week_counting: 'skip_breaks' });
+    eq(AC.weekIndex(sk.t, '2027-04-03', sk.ctx), 6);
+  });
+  test('academic: odd/even meetings, holidays, "follows Monday", valid range', () => {
+    const { t, ctx } = atuTerm(1);
+    ctx.meetings = [meeting(1, 1), meeting(2, 2), meeting(3, 6, { rotation_slot: 1 }), meeting(4, 6, { rotation_slot: 2 })];
+    ctx.overrides = [{ date: '2027-02-16', kind: 'follows', follows_weekday: 1, term_id: null }, { date: '2027-02-22', kind: 'holiday', term_id: null, title: 'x' }];
+    eq(AC.sessions(t, ctx, '2027-02-16', '2027-02-16').map((x) => x.meeting_id), [1]); // Tuesday runs Monday's meeting only
+    eq(AC.sessions(t, ctx, '2027-02-22', '2027-02-22'), []);
+    eq(AC.sessions(t, ctx, '2027-02-13', '2027-02-27').filter((x) => x.date.endsWith('13') || x.date.endsWith('20') || x.date.endsWith('27')).map((x) => [x.date, x.meeting_id]),
+      [['2027-02-13', 3], ['2027-02-20', 4], ['2027-02-27', 3]]);
+    ctx.overrides.push({ date: '2027-02-15', kind: 'closure', term_id: 99 }); // another term's closure does not apply
+    eq(AC.sessions(t, ctx, '2027-02-15', '2027-02-15').length, 1);
+    ctx.meetings[0].valid_from = '2027-03-01';
+    eq(AC.sessions(t, ctx, '2027-02-15', '2027-02-15').length, 0);
+  });
+  test('academic: exceptions survive regeneration, moved and extra sessions, orphans', () => {
+    let { t, ctx } = atuTerm(0);
+    ctx.meetings = [meeting(1, 6)];
+    ctx.exceptions = [{ id: 1, meeting_id: 1, orig_date: '2026-10-03', kind: 'cancel' },
+      { id: 2, meeting_id: 1, orig_date: '2026-10-10', kind: 'edit', new_date: '2026-10-12', new_start: 720, new_end: 810, room: 'C1', status: null, note: '' },
+      { id: 3, meeting_id: 1, orig_date: null, kind: 'extra', new_date: '2026-10-16', new_start: 480, new_end: 570, status: null, note: '' }];
+    ctx.overrides = [{ date: '2026-10-16', kind: 'holiday', term_id: null }];
+    const w = AC.sessions(t, ctx, '2026-10-01', '2026-10-31');
+    eq(w.map((x) => [x.date, x.start_min, x.room]), [['2026-10-12', 720, 'C1'], ['2026-10-16', 480, 'B204'], ['2026-10-17', 600, 'B204'], ['2026-10-24', 600, 'B204'], ['2026-10-31', 600, 'B204']]);
+    eq(AC.sessions(t, ctx, '2026-10-11', '2026-10-13').map((x) => x.orig_date), ['2026-10-10']); // moved in from outside the range
+    // the cancel survives changing instr_end
+    t = Object.assign({}, t, { instr_end: '2026-12-31' });
+    eq(AC.sessions(t, ctx, '2026-10-03', '2026-10-03'), []);
+    eq(AC.orphans(t, ctx), []);
+    // moving instr_start past it makes it an orphan
+    t = Object.assign({}, t, { instr_start: '2026-10-05' });
+    t.week_anchor = AC.weekAnchor(t.instr_start, 6);
+    eq(AC.orphans(t, ctx).map((x) => x.id), [1]);
   });
 
   // ---------- ics export ----------

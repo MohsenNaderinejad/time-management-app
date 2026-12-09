@@ -158,6 +158,7 @@
     const slotOk = (v) => Number.isInteger(v) && v > 0 && v % (out.slot_min || 15) === 0;
     if (!slotOk(out.plan_chunk_min) || !slotOk(out.plan_chunk_max) || out.plan_chunk_min > out.plan_chunk_max) { out.plan_chunk_min = D0.plan_chunk_min; out.plan_chunk_max = D0.plan_chunk_max; }
     if (!['spread', 'asap'].includes(out.plan_strategy)) out.plan_strategy = D0.plan_strategy;
+    if (!Array.isArray(out.weekend_days) || out.weekend_days.some((x) => !(Number.isInteger(x) && x >= 0 && x <= 6))) out.weekend_days = D0.weekend_days.slice();
     const rd = out.reminder_defaults;
     if (!rd || typeof rd !== 'object' || Array.isArray(rd) || Object.values(rd).some((l) => !Array.isArray(l) || l.some((o) => !(Number.isInteger(o) && o > 0)))) out.reminder_defaults = D0.reminder_defaults;
     return out;
