@@ -46,7 +46,7 @@ err = J(f"(()=>{{ try {{ TB.repo.revert({gid_create}); return ''; }} catch (e) {
 T.check("undo refused when the row changed since", err == "Can't undo: 'Gym (legs)' changed since" and 'Gym (legs)' in titles(), err)
 
 # ---- recurring: delete "this and following" from the first date logs overrides + rule ----
-rid = J(f"TB.repo.createRule({{title: 'Standup', freq: 'daily', start_min: 480, end_min: 495, dtstart: '{today}'}})")
+rid = J(f"TB.repo.createRule({{title: 'Standup', rrule: 'FREQ=DAILY;INTERVAL=1;WKST=MO', start_min: 480, end_min: 495, dtstart: '{today}'}})")
 occ = JS(f"TB.state.occurrences('{today}', TB.dates.addDays('{today}', 3)).find(o => o.rule_id === {rid} && o.date === TB.dates.addDays('{today}', 1))")
 J(f"TB.repo.saveOccurrence({json.dumps(occ)}, {{start_min: 500, end_min: 515}}, 'only')")
 first = JS(f"TB.state.occurrences('{today}', '{today}').find(o => o.rule_id === {rid})")

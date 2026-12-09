@@ -13,12 +13,14 @@
 <script defer src="../js/core/bus.js"></script>
 <script defer src="../js/core/dates.js"></script>
 <script defer src="../js/core/tz.js"></script>
+<script defer src="../js/domain/rrule.js"></script>
+<script defer src="../js/domain/nlrepeat.js"></script>
 <script defer src="../js/domain/recurrence.js"></script>
+<script defer src="legacy/recurrence-v1.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
 <script defer src="../js/domain/changelog.js"></script>
-<script defer src="../js/domain/rrule.js"></script>
 <script defer src="fixtures/rrule-golden.js"></script>
 <script defer src="../js/db/storage.js"></script>
 </head>
@@ -99,37 +101,128 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   // ---------- recurrence ----------
-  const rule = (o) => Object.assign({ id: 1, title: 'R', category_id: null, notes: '', freq: 'weekly', by_weekday: 0, start_min: 540, end_min: 600, dtstart: '2026-11-01', until: null }, o);
+  const rule = (o) => Object.assign({ id: 1, title: 'R', category_id: null, notes: '', rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO', start_min: 540, end_min: 600, dtstart: '2026-11-02', until: null, count: null }, o);
+  const DAILY = 'FREQ=DAILY;INTERVAL=1;WKST=MO';
   const dates = (occs) => occs.map((o) => o.date);
   test('recurrence: weekly Mon+Thu across a Saturday week_start boundary', () => {
-    const r = rule({ by_weekday: (1 << 1) | (1 << 4) });
+    const r = rule({ rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;WKST=MO' });
     const a = D.startOfWeek('2026-12-01', 6), b = D.addDays(a, 13); // Sat 28 Nov .. Fri 11 Dec
     eq(dates(TB.recurrence.expand([r], [], a, b)), ['2026-11-30', '2026-12-03', '2026-12-07', '2026-12-10']);
   });
-  test('recurrence: daily and weekdays', () => {
-    eq(TB.recurrence.expand([rule({ freq: 'daily' })], [], '2026-12-04', '2026-12-07').length, 4);
-    eq(dates(TB.recurrence.expand([rule({ freq: 'weekdays' })], [], '2026-12-04', '2026-12-08')), ['2026-12-04', '2026-12-07', '2026-12-08']);
-  });
   test('recurrence: dtstart and until cut the range (inclusive)', () => {
-    const r = rule({ freq: 'daily', dtstart: '2026-12-03', until: '2026-12-05' });
+    const r = rule({ rrule: DAILY, dtstart: '2026-12-03', until: '2026-12-05' });
     eq(dates(TB.recurrence.expand([r], [], '2026-12-01', '2026-12-10')), ['2026-12-03', '2026-12-04', '2026-12-05']);
   });
   test('recurrence: override moved to another day replaces the original occurrence', () => {
-    const r = rule({ by_weekday: 1 << 1 });
+    const r = rule();
     const override = { id: 9, rule_id: 1, rule_date: '2026-12-07', date: '2026-12-08', start_min: 600, end_min: 660, status: 'planned' };
     const occ = TB.recurrence.expand([r], [override], '2026-11-30', '2026-12-13');
-    eq(dates(occ), ['2026-11-30']); // Mon 7th suppressed; the override row itself is shown via blocks on the 8th
+    eq(dates(occ), ['2026-11-30']);
     const shown = occ.concat([TB.recurrence.fromBlock(Object.assign({ title: 'R', category_id: null, task_id: null, notes: '' }, override))]);
     eq(dates(shown), ['2026-11-30', '2026-12-08']);
   });
-  test('recurrence: tombstone suppresses one occurrence only', () => {
-    const r = rule({ freq: 'daily' });
+  test('recurrence: tombstone suppresses one occurrence only; EXDATE/RDATE/pauses come from ctx', () => {
+    const r = rule({ rrule: DAILY });
     const tomb = { id: 3, rule_id: 1, rule_date: '2026-12-02', date: '2026-12-02', status: 'cancelled' };
     eq(dates(TB.recurrence.expand([r], [tomb], '2026-12-01', '2026-12-03')), ['2026-12-01', '2026-12-03']);
+    const ctx = { dates: new Map([[1, [{ date: '2026-12-01', kind: 'ex' }]]]), pauses: new Map([[1, [{ start_date: '2026-12-03', end_date: '2026-12-04' }]]]) };
+    eq(dates(TB.recurrence.expand([r], [], '2026-12-01', '2026-12-05', ctx)), ['2026-12-02', '2026-12-05']);
   });
   test('recurrence: occurrences carry keys and rule_date', () => {
-    const o = TB.recurrence.expand([rule({ freq: 'daily', id: 7 })], [], '2026-12-01', '2026-12-01')[0];
+    const o = TB.recurrence.expand([rule({ rrule: DAILY, id: 7 })], [], '2026-12-01', '2026-12-01')[0];
     eq([o.key, o.rule_id, o.rule_date, o.virtual, o.status], ['r7:2026-12-01', 7, '2026-12-01', true, 'planned']);
+  });
+
+  // v1 → v5 conversion, written the same way as the SQL in schema.js v5 (the e2e suite runs the SQL itself).
+  const v1ToRrule = (r, ws) => 'FREQ=' + (r.freq === 'daily' ? 'DAILY' : 'WEEKLY') + ';INTERVAL=1' +
+    (r.freq === 'daily' ? '' : r.freq === 'weekdays' ? ';BYDAY=MO,TU,WE,TH,FR'
+      : ';BYDAY=' + [1, 2, 3, 4, 5, 6, 0].filter((i) => (r.by_weekday >> i) & 1).map((i) => TB.rrule.WD[i]).join(',')) + ';WKST=' + TB.rrule.WD[ws];
+  test('recurrence: v1 rules convert losslessly (500 random rules, 2026-01-01..2028-12-31, every week start)', () => {
+    let seed = 1405;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    for (let i = 0; i < 500; i++) {
+      const freq = ['daily', 'weekdays', 'weekly'][rnd(3)];
+      const dtstart = D.addDays('2025-10-01', rnd(900));
+      const until = rnd(3) ? null : D.addDays(dtstart, rnd(500));
+      let bits = rnd(128); if (freq === 'weekly' && !bits) bits = 1 << D.dow(dtstart);
+      const v1 = { id: i + 1, title: 'x', category_id: null, notes: '', freq, by_weekday: freq === 'weekly' ? bits : 0, start_min: 60, end_min: 120, dtstart, until };
+      const ws = rnd(7);
+      const v5 = Object.assign({}, v1, { rrule: v1ToRrule(v1, ws), count: null });
+      v5.last_date = TB.rrule.lastDate(v5);
+      const a = '2026-01-01', b = '2028-12-31';
+      const before = dates(TB.recurrenceV1.expand([v1], [], a, b)), after = dates(TB.recurrence.expand([v5], [], a, b));
+      if (j(before) !== j(after)) throw new Error('rule ' + j(v1) + ' → ' + v5.rrule + ': ' + before.length + ' vs ' + after.length);
+    }
+  });
+  test('recurrence: split invariant: old ∪ new = original, disjoint, for random rules and split dates', () => {
+    const R5 = TB.recurrence;
+    let seed = 77;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    const pats = ['FREQ=DAILY;INTERVAL=2;WKST=MO', 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR;WKST=MO', 'FREQ=WEEKLY;INTERVAL=3;BYDAY=TU,SA;WKST=SA',
+      'FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR;WKST=MO', 'FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=31;WKST=MO', 'FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29;WKST=MO',
+      'FREQ=MONTHLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;WKST=MO'];
+    let tried = 0;
+    for (let i = 0; i < 300; i++) {
+      const rr = pats[rnd(pats.length)];
+      const base = { id: 1, rrule: rr, dtstart: TB.rrule.snapDtstart(rr, D.addDays('2026-01-01', rnd(400))), count: null, until: null, start_min: 60, end_min: 120 };
+      const end = rnd(3);
+      if (end === 1) base.count = 1 + rnd(40); else if (end === 2) base.until = D.addDays(base.dtstart, rnd(2000));
+      base.last_date = TB.rrule.lastDate(base);
+      const win = D.addDays(base.dtstart, 366 * 12);
+      const all = TB.rrule.expand(base, base.dtstart, win);
+      if (all.length < 2) continue;
+      const d = all[1 + rnd(all.length - 1)];
+      const plan = R5.planSplit(base, d, {}, d, [], [], []);
+      ok(plan.kind === 'split', 'not first → split');
+      const a = TB.rrule.expand(plan.old, plan.old.dtstart, win), b = TB.rrule.expand(Object.assign({ id: 2 }, plan.rule), plan.rule.dtstart, win);
+      ok(!a.length || a[a.length - 1] < d, 'old ends before d');
+      eq(a.concat(b), all, rr + ' dtstart ' + base.dtstart + ' split ' + d);
+      tried++;
+    }
+    ok(tried > 200, 'enough cases: ' + tried);
+  });
+  test('recurrence: split on the first occurrence edits the whole series', () => {
+    const r = rule({ last_date: null });
+    eq(TB.recurrence.planSplit(r, '2026-11-02', { title: 'X' }, '2026-11-02', [], [], []).kind, 'all');
+  });
+  test('recurrence: split moves later EXDATE/RDATE, splits a pause, orphans overrides that stop fitting', () => {
+    const r = rule({ rrule: DAILY, dtstart: '2026-12-01' });
+    const ds = [{ rowid: 1, date: '2026-12-02', kind: 'ex' }, { rowid: 2, date: '2026-12-20', kind: 'ex' }];
+    const ps = [{ id: 5, start_date: '2026-12-08', end_date: '2026-12-12', reason: '' }];
+    const ov = [{ id: 10, rule_date: '2026-12-11', status: 'planned' }, { id: 11, rule_date: '2026-12-13', status: 'planned' }, { id: 12, rule_date: '2026-12-15', status: 'cancelled' }, { id: 13, rule_date: '2026-12-03', status: 'planned' }];
+    const p = TB.recurrence.planSplit(r, '2026-12-10', { rrule: 'FREQ=DAILY;INTERVAL=2;WKST=MO' }, '2026-12-10', ov, ds, ps);
+    eq(p.old.until, '2026-12-09'); eq(p.rule.dtstart, '2026-12-10');
+    eq(p.moveDates.map((x) => x.rowid), [2]);
+    eq(p.pauseOps, [{ op: 'split', id: 5, oldEnd: '2026-12-09', newStart: '2026-12-10', newEnd: '2026-12-12' }]);
+    eq(p.overrides, [{ id: 10, action: 'orphan' }, { id: 11, action: 'orphan' }, { id: 12, action: 'delete' }]);
+    // COUNT carries over: 10 days from 1 Dec split on the 4th leaves 7 for the new series
+    const c = TB.recurrence.planSplit(rule({ rrule: DAILY, dtstart: '2026-12-01', count: 10 }), '2026-12-04', {}, '2026-12-04', [], [], []);
+    eq([c.old.until, c.old.count, c.rule.count, c.rule.last_date], ['2026-12-03', null, 7, '2026-12-10']);
+  });
+  test('recurrence: shiftRule rotates weekly days and month days; nth weekday cannot shift', () => {
+    eq(TB.recurrence.shiftRule('FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;WKST=MO', 1), 'FREQ=WEEKLY;INTERVAL=1;BYDAY=TU,FR;WKST=MO');
+    eq(TB.recurrence.shiftRule('FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;WKST=MO', 2), 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO');
+    eq(TB.recurrence.shiftRule(DAILY, 3), DAILY);
+    eq(TB.recurrence.shiftRule('FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=10;WKST=MO', -2), 'FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=8;WKST=MO');
+    eq(TB.recurrence.shiftRule('FREQ=MONTHLY;INTERVAL=1;BYDAY=3TU;WKST=MO', 1), null);
+  });
+
+  // ---------- every grammar ----------
+  const NL = (s, o) => { const t = s.split(' '); const r = TB.nlrepeat.parse(t, 0, Object.assign({ date: '2026-12-15', weekStart: 1, workDays: [6, 0, 1, 2, 3] }, o)); return r && [r.rrule, t.slice(r.end).join(' '), r.mode]; };
+  test('every: core phrases → RRULE, greedy, rest of the line untouched', () => {
+    eq(NL('every day x'), ['FREQ=DAILY;INTERVAL=1;WKST=MO', 'x', 'schedule']);
+    eq(NL('every weekday'), ['FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;WKST=MO', '', 'schedule']);
+    eq(NL('every workday')[0], 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,SA,SU;WKST=MO');
+    eq(NL('every 2 weeks on mon, wed and fri 9am')[0], 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;WKST=MO');
+    eq(NL('every 2 weeks on mon, wed and fri 9am')[1], '9am');
+    eq(NL('every other week')[0], 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;WKST=MO'); // 2026-12-15 is a Tuesday
+    eq(NL('every month')[0], 'FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=15;WKST=MO');
+    eq(NL('every quarter')[0], 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15;WKST=MO');
+    eq(NL('every year')[0], 'FREQ=YEARLY;INTERVAL=1;BYMONTH=12;BYMONTHDAY=15;WKST=MO');
+    eq(NL('every mon,thu')[0], 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;WKST=MO');
+    eq(NL('every sat', { weekStart: 6 })[0], 'FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;WKST=SA');
+    eq(NL('every! week')[2], 'after_completion');
+    eq(NL('every paper'), null); // not a repeat: stays in the title
   });
 
   // ---------- quick-add ----------
@@ -152,7 +245,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   test('quickadd: "SOC shift @mon 9-13 #soc *weekly" → weekly rule Mondays 09:00–13:00', () => {
     const r = P('SOC shift @mon 9-13 #soc *weekly');
-    eq(pick(r, ['kind', 'title', 'date', 'start_min', 'end_min', 'category_id', 'freq', 'by_weekday']), ['rule', 'SOC shift', '2026-12-07', 540, 780, 1, 'weekly', 2]);
+    eq(pick(r, ['kind', 'title', 'date', 'start_min', 'end_min', 'category_id', 'rrule']), ['rule', 'SOC shift', '2026-12-07', 540, 780, 1, 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO']);
   });
   test('quickadd: "Write lab report ~2h #os" → inbox task, estimate 120', () => {
     const r = P('Write lab report ~2h #os');
@@ -213,8 +306,19 @@ window.addEventListener('DOMContentLoaded', () => {
     ok(P('a 9:15', { slotMin: 30 }).warnings.length === 1);
   });
   test('quickadd: repeat kinds', () => {
-    eq(pick(P('Gym 7am *daily'), ['kind', 'freq', 'by_weekday']), ['rule', 'daily', 0]);
-    eq(pick(P('Class 9-11 *weekdays'), ['kind', 'freq']), ['rule', 'weekdays']);
+    eq(pick(P('Gym 7am *daily'), ['kind', 'rrule']), ['rule', 'FREQ=DAILY;INTERVAL=1;WKST=MO']);
+    eq(pick(P('Class 9-11 *weekdays'), ['kind', 'rrule']), ['rule', 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;WKST=MO']);
+    // *weekdays on a Saturday starts on the next Monday
+    eq(P('Class 9-11 *weekdays', { anchor: '2026-12-05' }).date, '2026-12-07');
+  });
+  test('quickadd: every phrases', () => {
+    const r = P('Gym every 2 weeks on mon, thu 7-8am #personal');
+    eq(pick(r, ['kind', 'title', 'rrule', 'date', 'start_min', 'category_id']), ['rule', 'Gym', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;WKST=MO', '2026-12-03', 420, 7]);
+    eq(P('Read every paper ~1h').kind, 'task'); // "every paper" is just words
+    eq(P('Standup every workday 9:30', { workDays: [1, 2, 3, 4, 5] }).rrule, 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;WKST=MO');
+    ok(/needs a time/.test(P('Rent every month').error));
+    ok(/Only one repeat/.test(P('a 9am every day *daily').error));
+    ok(/for tasks/.test(P('a 9am every! week').error));
     eq(P('Task @fri').due_date, '2026-12-04');
   });
 

@@ -16,6 +16,7 @@
     ['OS study 14:00-16:00 #os', 'block today 14:00–16:00'],
     ['Read PPO paper @tom 9am ~90m #rl', 'block tomorrow 09:00–10:30'],
     ['SOC shift @mon 9-13 #soc *weekly', 'weekly on Mondays'],
+    ['Gym every 2 weeks on mon, thu 7-8am', 'every other week, Mon and Thu'],
     ['Write lab report ~2h #os', 'inbox task, 2h estimate'],
     ['Read chapter 3 #graph', 'inbox task ("3" is not a time)'],
   ];
@@ -32,7 +33,7 @@
           h('div', { class: 'help-grid' }, HELP.map(([keys, what]) => h('div', null, h('span', null, what), h('span', { class: 'keys' }, keys.map((k) => h('kbd', null, k)))))),
           h('div', { class: 'help-examples' },
             h('h3', null, 'Quick-add'),
-            h('p', { class: 'muted', style: { margin: '4px 0 8px' } }, 'Times 14:00, 9am, 14-16 · dates @today @tom @mon @2026-12-24 @24/12 · #category · ~90m ~1.5h · *daily *weekdays *weekly. No time makes an inbox task.'),
+            h('p', { class: 'muted', style: { margin: '4px 0 8px' } }, 'Times 14:00, 9am, 14-16 · dates @today @tom @mon @2026-12-24 @24/12 · #category · ~90m ~1.5h · *daily *weekdays *weekly or every day / weekday / workday / 2 weeks on mon, thu / month. No time makes an inbox task.'),
             h('ul', null, EXAMPLES.map(([ex, what]) => h('li', null, h('code', null, ex), ' → ', what))))));
       },
     }).then(() => { helpOpen = false; });

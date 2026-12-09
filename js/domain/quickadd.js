@@ -4,8 +4,8 @@
 //   date   @today @tod @tomorrow @tom @mon..@sunday @2026-12-01 @01/12
 //   cat    #os  (exact slug, else unique prefix of slug or name)
 //   dur    ~90m ~1.5h ~1h30m
-//   repeat *daily *weekdays *weekly
-// ctx: { today, anchor, categories (active only), defaultBlockMin, slotMin }
+//   repeat *daily *weekdays *weekly, or an "every …" phrase (nlrepeat.js): every 2 weeks on mon, wed · every workday
+// ctx: { today, anchor, categories (active only), defaultBlockMin, slotMin, weekStart, workDays }
 (function () {
   'use strict';
   const D = TB.dates;
@@ -99,12 +99,21 @@
       } else toks.push(raw[i]);
     }
 
-    let range = null, time = null, date = null, cat = null, dur = null, repeat = null;
+    let range = null, time = null, date = null, cat = null, dur = null, repeat = null, every = null;
     const title = [];
     const once = (cur, what) => { if (cur != null) throw new Error('Only one ' + what + ' allowed'); };
+    const rctx = (day) => ({ date: day, weekStart: ctx.weekStart, workDays: ctx.workDays });
     try {
-      for (const t of toks) {
+      for (let i = 0; i < toks.length; i++) {
+        const t = toks[i];
         const first = t[0];
+        const ev = /^every!?$/i.test(t) ? TB.nlrepeat.parse(toks, i, rctx(ctx.anchor)) : null;
+        if (ev) {
+          once(repeat || every, 'repeat');
+          every = i;
+          i = ev.end - 1;
+          continue;
+        }
         if (first === '@') {
           once(date, 'date');
           date = parseDate(t.slice(1), ctx.today);
@@ -120,8 +129,9 @@
           if (!dur) throw new Error('Bad duration ' + t + ' (try ~90m, ~1.5h, ~1h30m)');
         } else if (first === '*') {
           once(repeat, 'repeat');
+          once(every, 'repeat');
           repeat = t.slice(1).toLowerCase();
-          if (!['daily', 'weekdays', 'weekly'].includes(repeat)) throw new Error('Repeat must be *daily, *weekdays or *weekly');
+          if (!['daily', 'weekdays', 'weekly'].includes(repeat)) throw new Error('Repeat must be *daily, *weekdays or *weekly (or "every …")');
         } else if (RE_RANGE.test(t)) {
           const m = RE_RANGE.exec(t);
           const r = parseRange(m[1], m[2]);
@@ -145,7 +155,7 @@
     const base = { ok: true, title: text, category_id: cat ? cat.id : null, category: cat, warnings };
 
     if (range == null && time == null) {
-      if (repeat) return fail('A repeat needs a time (e.g. 9-11)');
+      if (repeat || every != null) return fail('A repeat needs a time (e.g. 9-11)');
       return Object.assign(base, { kind: 'task', estimate_min: dur, due_date: date });
     }
 
@@ -171,8 +181,18 @@
       end = e;
     }
     Object.assign(base, { date: day, start_min: start, end_min: end });
-    if (!repeat) return Object.assign(base, { kind: 'block' });
-    return Object.assign(base, { kind: 'rule', freq: repeat, by_weekday: repeat === 'weekly' ? TB.recurrence.weekdayBit(day) : 0 });
+    if (!repeat && every == null) return Object.assign(base, { kind: 'block' });
+    let rrule, mode = 'schedule';
+    if (every != null) ({ rrule, mode } = TB.nlrepeat.parse(toks, every, rctx(day)));
+    else {
+      const wkst = TB.rrule.WD[ctx.weekStart == null ? 1 : ctx.weekStart];
+      const byday = repeat === 'daily' ? '' : ';BYDAY=' + (repeat === 'weekdays' ? 'MO,TU,WE,TH,FR' : TB.rrule.WD[D.dow(day)]);
+      rrule = 'FREQ=' + (repeat === 'daily' ? 'DAILY' : 'WEEKLY') + ';INTERVAL=1' + byday + ';WKST=' + wkst;
+    }
+    if (mode === 'after_completion') return fail('every! (repeat after completion) is for tasks; drop the time or the !');
+    const dtstart = TB.rrule.snapDtstart(rrule, day);
+    if (!dtstart) return fail('This repeat never happens');
+    return Object.assign(base, { kind: 'rule', rrule, date: dtstart, repeatText: TB.rrule.toText({ rrule, dtstart }) });
   }
 
   TB.quickadd = { parse };

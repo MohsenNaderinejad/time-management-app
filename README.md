@@ -54,7 +54,7 @@ Every change is saved to the file about a second later. The pill in the top bar 
 - **Inbox**: add tasks on the right (`i` toggles it) with an optional description, priority (low / medium / high), category, estimate and due date. Open tasks are sorted by priority; double-click a task to edit it. Drag one onto the grid to schedule it (length = estimate or the default block length), or use its calendar button. Marking that block done offers to mark the task done too.
 - **Month**: per-day category bars sized by hours; click a day to open it.
 - **Stats** (`s`): planned vs done per category for a week, completion rate, free time per day.
-- **Recurring blocks**: choose *Repeat* in the block dialog or add `*daily`, `*weekdays`, `*weekly` in quick-add. Editing or deleting one occurrence asks **Only this** or **This and following** (the series is split, so past weeks keep their history).
+- **Recurring blocks**: choose *Repeat* in the block dialog (presets for the date, or *Custom…* for every N days/weeks/months/years, chosen weekdays, nth or last weekday, an end date or a count), or type `*daily`, `*weekdays`, `*weekly` or an `every …` phrase in quick-add (`every 2 weeks on mon, thu`, `every workday`, `every month`). Editing or deleting one occurrence asks **Only this**, **This and following** (the series is split, so past weeks keep their history; not offered on the first occurrence) or **All**. Rules are stored as RRULE text.
 - **Focus timer** (`f`): a pomodoro on the selected block (or the one happening now). Shows `mm:ss` in the tab title, beeps between focus and break, and marks the block done when it ends (with Undo).
 - **Undo**: deleting shows "Deleted · Undo" for 8 s; `Ctrl/Cmd+Z` does the same until you make another change.
 
@@ -91,6 +91,7 @@ Type in the bar at the top (`n`). Tokens can go in any order, the rest is the ti
 | `OS study 14:00-16:00 #os` | block today 14:00–16:00, Operating Systems |
 | `Read PPO paper @tom 9am ~90m #rl` | block tomorrow 09:00–10:30, RL Research |
 | `SOC shift @mon 9-13 #soc *weekly` | weekly block on Mondays 09:00–13:00 |
+| `Gym every 2 weeks on mon, thu 7-8am` | every other week on Monday and Thursday |
 | `Write lab report ~2h #os` | inbox task, estimate 2 h |
 | `Read chapter 3 #graph` | inbox task (a bare `3` is not a time) |
 

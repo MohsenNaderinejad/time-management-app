@@ -60,7 +60,7 @@ SEED = r"""
   R.createBlock({ date: D.addDays(ws, 2), start_min: 480, end_min: 600, title: 'Algo lecture', category_id: cat('algo'), notes: 'Ch. 15 dynamic programming' });
   R.createBlock({ date: D.addDays(ws, 3), start_min: 300, end_min: 360, title: 'Early run', category_id: cat('personal') });
   R.createBlock({ date: D.addDays(ws, 4), start_min: 600, end_min: 720, title: 'BLAST alignment lab', category_id: cat('bio') });
-  R.createRule({ title: 'SOC shift', category_id: cat('soc'), freq: 'weekly', by_weekday: (1<<1)|(1<<3), start_min: 780, end_min: 1020, dtstart: D.addDays(ws, -14) });
+  R.createRule({ title: 'SOC shift', category_id: cat('soc'), rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE;WKST=MO', start_min: 780, end_min: 1020, dtstart: D.addDays(ws, -14) });
   R.createTask({ title: 'Write lab report', category_id: cat('os'), estimate_min: 120, priority: 3, notes: 'Intro, method, results. Cite the OS book.' });
   R.createTask({ title: 'Read chapter 3', category_id: cat('graph'), due_date: D.addDays(t, -1), priority: 2 });
   R.createTask({ title: 'Reproduce DQN baseline', category_id: cat('rl'), estimate_min: 180, due_date: D.addDays(t, 5), priority: 1 });

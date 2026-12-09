@@ -69,7 +69,8 @@
     // Displayed occurrences for [a, b]: real blocks (minus tombstones) plus expanded recurring ones.
     occurrences(a, b) {
       const blocks = TB.repo.blocksInRange(a, b).map(TB.recurrence.fromBlock);
-      const virtual = TB.recurrence.expand(TB.repo.rulesInRange(a, b), TB.repo.overridesInRange(a, b), a, b);
+      const rules = TB.repo.rulesInRange(a, b);
+      const virtual = TB.recurrence.expand(rules, TB.repo.overridesInRange(a, b), a, b, TB.repo.ruleCtx(rules.map((r) => r.id)));
       return blocks.concat(virtual);
     },
   };

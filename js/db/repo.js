@@ -253,32 +253,111 @@
   }
 
   // ---------- Recurrence ----------
+  const RC = () => TB.recurrence;
   const getRule = (id) => S.get('SELECT * FROM recurrence_rules WHERE id = ?', [id]);
-  const rulesInRange = (a, b) => S.all('SELECT * FROM recurrence_rules WHERE dtstart <= ? AND (until IS NULL OR until >= ?)', [b, a]);
+  const rulesInRange = (a, b) => S.all(`SELECT * FROM recurrence_rules WHERE kind = 'block' AND ((dtstart <= ? AND (last_date IS NULL OR last_date >= ?))
+    OR id IN (SELECT rule_id FROM rule_dates WHERE kind = 'add' AND date BETWEEN ? AND ?))`, [b, a, a, b]);
   // Override rows (incl. tombstones) whose original occurrence falls in [a, b]; used to suppress virtual ones.
   const overridesInRange = (a, b) => S.all('SELECT * FROM blocks WHERE rule_id IS NOT NULL AND rule_date BETWEEN ? AND ?', [a, b]);
+  // EXDATE/RDATE rows and pauses of the given rules, shaped for recurrence.expand's ctx.
+  function ruleCtx(ids) {
+    const dates = new Map(), pauses = new Map();
+    const list = ids.filter(Number.isInteger).join(',');
+    if (!list) return { dates, pauses };
+    const add = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    for (const r of S.all('SELECT rowid, * FROM rule_dates WHERE rule_id IN (' + list + ')')) add(dates, r.rule_id, r);
+    for (const p of S.all('SELECT * FROM rule_pauses WHERE rule_id IN (' + list + ')')) add(pauses, p.rule_id, p);
+    return { dates, pauses };
+  }
+  // Canonical rrule, dtstart on its first match, cached last_date. Throws a readable error for a bad rule.
+  function ruleRow(r) {
+    const row = Object.assign({}, r);
+    row.rrule = TB.rrule.validate(row.rrule, row.dtstart);
+    row.count = row.count || null;
+    row.until = row.until || null;
+    if (row.count && row.until) throw new Error('A series ends on a date or after a number of times, not both');
+    if (row.until && row.until < row.dtstart) throw new Error('The series would end before it starts');
+    row.last_date = TB.rrule.lastDate(row);
+    return row;
+  }
   function createRule(r) {
     return group({ kind: 'create', label: 'Added repeating ' + q(r.title.trim()) }, () => {
       const ts = now();
-      return insertRow('recurrence_rules', Object.assign({ notes: '', by_weekday: 0, created_at: ts, updated_at: ts }, r, { title: r.title.trim() }));
+      const dtstart = TB.rrule.snapDtstart(TB.rrule.validate(r.rrule, r.dtstart), r.dtstart);
+      return insertRow('recurrence_rules', ruleRow(Object.assign({ notes: '', created_at: ts, updated_at: ts }, r, { title: r.title.trim(), dtstart })));
     });
   }
 
   const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id'];
+  const SERIES_FIELDS = ['title', 'category_id', 'notes', 'start_min', 'end_min'];
+  const PATTERN_FIELDS = ['rrule', 'count', 'until'];
   const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };
+  const seriesOf = (ruleId) => ({
+    overrides: S.all('SELECT * FROM blocks WHERE rule_id = ?', [ruleId]),
+    dates: S.all('SELECT rowid, * FROM rule_dates WHERE rule_id = ?', [ruleId]),
+    pauses: S.all('SELECT * FROM rule_pauses WHERE rule_id = ?', [ruleId]),
+  });
 
-  // Rotate a weekday bitmask by delta days (Sun = bit 0).
-  function rotateWeekdays(mask, delta) {
-    const k = ((delta % 7) + 7) % 7;
-    return ((mask << k) | (mask >> (7 - k))) & 127;
+  // Which scopes make sense for an edit of occ (PROMPTv3 6.6). patch may move it to another day or change the pattern.
+  // → { following, all, reason }: "This and following" only after the first occurrence (as Google does).
+  function scopesFor(occ, patch) {
+    const rule = getRule(occ.rule_id);
+    const first = RC().isFirst(rule, occ.rule_date);
+    const delta = patch && patch.date ? TB.dates.diffDays(occ.rule_date, patch.date) : 0;
+    const shiftable = !delta || (patch && patch.rrule) || RC().shiftRule(rule.rrule, delta) != null;
+    return { following: shiftable && !first, all: !!shiftable, first, reason: shiftable ? '' : 'This repeat pattern cannot move to another day, so only this occurrence can.' };
+  }
+  // Overrides that would stop fitting the series under "All" (for the confirm text).
+  function orphansIfAll(occ, patch) {
+    const rule = getRule(occ.rule_id);
+    const s = seriesOf(rule.id);
+    return RC().planAll(rule, allValues(rule, occ, patch), s.overrides.filter((o) => o.id !== occ.id), s.dates).overrides.filter((x) => x.action === 'orphan').length;
+  }
+  function allValues(rule, occ, patch) {
+    const V = Object.assign(pick(patch, SERIES_FIELDS), pick(patch, PATTERN_FIELDS));
+    const delta = patch.date ? TB.dates.diffDays(occ.rule_date, patch.date) : 0;
+    if (delta && !patch.rrule) { V.rrule = RC().shiftRule(rule.rrule, delta); V.dtstart = TB.dates.addDays(rule.dtstart, delta); }
+    return V;
   }
 
-  // Apply a change to one recurring occurrence. scope: 'only' | 'following'.
+  // Writes a split/all plan from recurrence.js. Returns the id of the rule that now holds the edited occurrence.
+  function applyPlan(rule, plan, skipId) {
+    const ts = now();
+    let target = rule.id;
+    if (plan.kind === 'all') {
+      updateRow('recurrence_rules', rule.id, Object.assign(ruleRow(plan.rule), { updated_at: ts }));
+    } else {
+      updateRow('recurrence_rules', rule.id, Object.assign(ruleRow(plan.old), { updated_at: ts }));
+      target = insertRow('recurrence_rules', Object.assign(ruleRow(plan.rule), { id: undefined, created_at: ts, updated_at: ts }));
+      for (const x of plan.moveDates) updateRow('rule_dates', x.rowid, { rule_id: target });
+      for (const op of plan.pauseOps) {
+        if (op.op === 'move') updateRow('rule_pauses', op.id, { rule_id: target });
+        else {
+          const p = rowOf('rule_pauses', op.id);
+          updateRow('rule_pauses', op.id, { end_date: op.oldEnd });
+          insertRow('rule_pauses', { rule_id: target, start_date: op.newStart, end_date: op.newEnd, reason: p.reason });
+        }
+      }
+    }
+    for (const a of plan.overrides) {
+      if (a.id === skipId) continue;
+      if (a.action === 'repoint') { if (target !== rule.id) updateRow('blocks', a.id, { rule_id: target }); }
+      else if (a.action === 'delete') deleteRow('blocks', a.id);
+      else updateRow('blocks', a.id, { rule_id: null, rule_date: null, updated_at: ts }); // orphan: a visible one-off block
+    }
+    return target;
+  }
+
+  // Apply a change to one recurring occurrence. scope: 'only' | 'following' | 'all'.
+  // patch: occurrence fields (date, times, title, …) and optionally a new pattern (rrule, count, until).
   function saveOccurrence(occ, patch, scope) {
+    const pattern = pick(patch, PATTERN_FIELDS);
     patch = pick(patch, OCC_FIELDS);
-    const label = (patch.status !== undefined && Object.keys(patch).length === 1 ? 'Marked ' + patch.status + ' ' : moved(patch) ? 'Moved ' : 'Edited ') + q(occ.title);
+    const onlyStatus = patch.status !== undefined && Object.keys(patch).length === 1 && !Object.keys(pattern).length;
+    const label = (onlyStatus ? 'Marked ' + patch.status + ' ' : patch.date !== undefined || patch.start_min !== undefined ? 'Moved ' : 'Edited ') + q(occ.title)
+      + (scope === 'following' ? ' and following' : scope === 'all' ? ' (all)' : '');
     return group({ kind: 'edit', label }, () => {
-      if (scope === 'only' || patch.status !== undefined && Object.keys(patch).length === 1) {
+      if (scope === 'only' || onlyStatus) {
         if (occ.id) updateRow('blocks', occ.id, Object.assign({}, patch, { updated_at: now() }));
         else {
           const ts = now();
@@ -286,37 +365,27 @@
         }
         return;
       }
-      // 'following': split the series at d so past weeks keep their real history.
       const rule = getRule(occ.rule_id);
-      const d = occ.rule_date;
-      const delta = patch.date ? TB.dates.diffDays(d, patch.date) : 0;
-      const vals = {
-        title: patch.title !== undefined ? patch.title.trim() : rule.title,
-        category_id: patch.category_id !== undefined ? patch.category_id : rule.category_id,
-        notes: patch.notes !== undefined ? patch.notes : rule.notes,
-        start_min: patch.start_min !== undefined ? patch.start_min : rule.start_min,
-        end_min: patch.end_min !== undefined ? patch.end_min : rule.end_min,
-        by_weekday: rule.freq === 'weekly' && delta ? rotateWeekdays(rule.by_weekday, delta) : rule.by_weekday,
-        updated_at: now(),
-      };
-      const cut = delta < 0 ? TB.dates.addDays(d, delta) : d;
-      if (cut <= rule.dtstart) {
-        updateRow('recurrence_rules', rule.id, Object.assign(vals, { dtstart: cut }));
-      } else {
-        updateRow('recurrence_rules', rule.id, { until: TB.dates.addDays(cut, -1), updated_at: now() });
-        const ts = now();
-        const newId = insertRow('recurrence_rules', Object.assign({}, rule, vals, { id: undefined, dtstart: cut, until: rule.until, created_at: ts }));
-        for (const o of S.all('SELECT id FROM blocks WHERE rule_id = ? AND rule_date >= ?', [rule.id, cut])) updateRow('blocks', o.id, { rule_id: newId });
+      const d = occ.rule_date, d2 = patch.date || d;
+      const s = seriesOf(rule.id);
+      const others = s.overrides.filter((o) => o.id !== occ.id);
+      const all = allValues(rule, occ, Object.assign({}, patch, pattern));
+      if (all.rrule === null) throw new Error('This repeat pattern cannot move to another day; only this occurrence can.');
+      const plan = scope === 'all' ? RC().planAll(rule, all, others, s.dates)
+        : RC().planSplit(rule, d, Object.assign(pick(patch, SERIES_FIELDS), pattern, all.rrule ? { rrule: all.rrule } : {}), d2, others, s.dates, s.pauses);
+      const target = applyPlan(rule, plan, occ.id);
+      // The edited occurrence's own override row follows the edit, on its new date when that is still an occurrence.
+      if (occ.id) {
+        const fits = RC().occurs(getRule(target), d2);
+        updateRow('blocks', occ.id, Object.assign({}, patch, fits ? { rule_id: target, rule_date: d2 } : { rule_id: null, rule_date: null }, { updated_at: now() }));
       }
-      // An existing override row for this occurrence keeps its own row; bring it in line too.
-      if (occ.id) updateRow('blocks', occ.id, Object.assign({}, patch, { updated_at: now() }));
     });
   }
 
-  // Delete a block or occurrence (undo goes through the change log).
+  // Delete a block or occurrence. scope: 'only' (tombstone) | 'following' (end the series before it) | 'all'.
   function deleteOccurrence(occ, scope) {
     if (!occ.rule_id) return deleteBlock(occ.id);
-    group({ kind: 'delete', label: 'Deleted ' + q(occ.title) + (scope === 'only' ? '' : ' and following') }, () => {
+    group({ kind: 'delete', label: 'Deleted ' + q(occ.title) + (scope === 'following' ? ' and following' : scope === 'all' ? ' (all)' : '') }, () => {
       const rule = getRule(occ.rule_id);
       const d = occ.rule_date;
       if (scope === 'only') {
@@ -327,9 +396,17 @@
         }
         return;
       }
-      for (const o of S.all('SELECT id FROM blocks WHERE rule_id = ? AND rule_date >= ?', [rule.id, d])) deleteRow('blocks', o.id);
-      if (d <= rule.dtstart) deleteRow('recurrence_rules', rule.id);
-      else updateRow('recurrence_rules', rule.id, { until: TB.dates.addDays(d, -1), updated_at: now() });
+      const s = seriesOf(rule.id);
+      const whole = scope === 'all' || RC().isFirst(rule, d);
+      const from = whole ? '0000-00-00' : d;
+      for (const o of s.overrides) if (o.rule_date >= from) deleteRow('blocks', o.id);
+      for (const x of s.dates) if (x.date >= from) deleteRow('rule_dates', x.rowid);
+      for (const p of s.pauses) {
+        if (p.start_date >= from) deleteRow('rule_pauses', p.id);
+        else if (!p.end_date || p.end_date >= d) updateRow('rule_pauses', p.id, { end_date: TB.dates.addDays(d, -1) });
+      }
+      if (whole) deleteRow('recurrence_rules', rule.id);
+      else updateRow('recurrence_rules', rule.id, Object.assign(ruleRow(Object.assign({}, rule, { until: TB.dates.addDays(d, -1), count: null })), { updated_at: now() }));
     });
   }
 
@@ -338,7 +415,6 @@
     listCategories, createCategory, updateCategory, moveCategory, categoryUsage, deleteCategory,
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
-    getRule, rulesInRange, overridesInRange, createRule, saveOccurrence, deleteOccurrence,
-    rotateWeekdays,
+    getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
   };
 })();

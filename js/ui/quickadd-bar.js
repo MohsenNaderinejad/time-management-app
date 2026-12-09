@@ -14,6 +14,8 @@
       categories: st.activeCategories(),
       defaultBlockMin: s.default_block_min,
       slotMin: s.slot_min,
+      weekStart: s.week_start,
+      workDays: s.work_days,
     };
   }
 
@@ -25,7 +27,7 @@
       if (r.estimate_min) parts.push(chip('~' + D.fmtDuration(r.estimate_min)));
       if (r.due_date) parts.push(chip('due ' + D.label(r.due_date)));
     } else {
-      parts.push(chip(r.kind === 'rule' ? 'Repeats ' + r.freq : 'Block'));
+      parts.push(chip(r.kind === 'rule' ? r.repeatText : 'Block'));
       parts.push(chip(D.label(r.date) + ' · ' + D.fmtMin(r.start_min) + '–' + D.fmtMin(r.end_min), 'num'));
     }
     if (r.category) parts.push(chip(r.category.name, 'chip-cat', { '--cat': r.category.color }));
@@ -62,7 +64,7 @@
         TB.repo.createBlock({ date: r.date, start_min: r.start_min, end_min: r.end_min, title: r.title, category_id: r.category_id });
         msg = 'Added ' + D.label(r.date) + ' ' + D.fmtMin(r.start_min);
       } else {
-        TB.repo.createRule({ title: r.title, category_id: r.category_id, freq: r.freq, by_weekday: r.by_weekday, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
+        TB.repo.createRule({ title: r.title, category_id: r.category_id, rrule: r.rrule, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
         msg = 'Added repeating block from ' + D.label(r.date);
       }
       input.value = '';

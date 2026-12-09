@@ -6,7 +6,6 @@
   const D = TB.dates;
   const st = TB.state;
   const R = TB.repo;
-  const FREQ_LABEL = { daily: 'every day', weekdays: 'on weekdays (Mon–Fri)', weekly: 'weekly' };
 
   const toTime = (m) => D.fmtMin(m === 1440 ? 0 : m);
   function fromTime(v, isEnd) {
@@ -18,11 +17,7 @@
 
   function ruleText(rule) {
     if (!rule) return '';
-    let s = 'Repeats ' + FREQ_LABEL[rule.freq];
-    if (rule.freq === 'weekly') s += ' on ' + D.DOW_SHORT.filter((_, i) => (rule.by_weekday >> i) & 1).join(', ');
-    s += ' from ' + D.label(rule.dtstart, { year: true });
-    if (rule.until) s += ' until ' + D.label(rule.until, { year: true });
-    return s;
+    return 'Repeats: ' + TB.rrule.toText(rule, { jalali: true }) + ' · from ' + D.label(rule.dtstart, { year: true });
   }
 
   function categoryOptions(selectedId) {
@@ -30,17 +25,24 @@
     return [h('option', { value: '' }, 'No category')].concat(opts.map((c) => h('option', { value: String(c.id), selected: c.id === selectedId }, c.name + (c.archived ? ' (archived)' : ''))));
   }
 
-  // ---------- Scope prompt for recurring occurrences ----------
-  // Returns 'only' | 'following' | '' (cancelled).
+  // ---------- Scope prompt for recurring occurrences (PROMPTv3 6.6) ----------
+  // Returns 'only' | 'following' | 'all' | '' (cancelled). A new repeat pattern has no "only this".
   async function askScope(occ, verb, patch) {
     const rule = R.getRule(occ.rule_id);
-    const dayMoved = patch && patch.date && patch.date !== occ.date;
-    const allowFollowing = !(dayMoved && rule.freq !== 'weekly');
-    const text = ruleText(rule) + '.' + (allowFollowing ? '' : ' Moving a ' + rule.freq + ' block to another day can only change this occurrence.');
+    const sc = R.scopesFor(occ, patch);
+    const pattern = !!(patch && patch.rrule !== undefined);
+    const danger = verb === 'Delete' ? 'danger' : undefined;
     const buttons = [{ label: 'Cancel', value: '' }];
-    if (allowFollowing) buttons.push({ label: 'This and following', value: 'following', kind: verb === 'Delete' ? 'danger' : undefined });
-    buttons.push({ label: 'Only this', value: 'only', kind: 'primary' });
-    return choose({ title: verb + ' recurring block', text, buttons });
+    if (sc.following) buttons.push({ label: 'This and following', value: 'following', kind: danger });
+    if (sc.all) buttons.push({ label: sc.first ? 'All' : 'All, past ones too', value: 'all', kind: danger });
+    if (!pattern) buttons.push({ label: 'Only this', value: 'only', kind: 'primary' });
+    else if (buttons.length > 1) buttons[buttons.length - 1].kind = 'primary';
+    const v = await choose({ title: verb + ' recurring block', text: ruleText(rule) + '.' + (sc.reason ? ' ' + sc.reason : ''), buttons });
+    if (v !== 'all' || verb === 'Delete' || rule.dtstart >= D.today()) return v;
+    const orphans = R.orphansIfAll(occ, patch || {});
+    const ok = await TB.dom.confirm('Change every occurrence?', 'Also changes past occurrences.' +
+      (orphans ? ' ' + orphans + ' edited occurrence' + (orphans === 1 ? ' no longer fits' : 's no longer fit') + ' the new pattern and become' + (orphans === 1 ? 's a one-off block.' : ' one-off blocks.') : ''), 'Change all');
+    return ok ? v : '';
   }
 
   // ---------- Mutations ----------
@@ -111,12 +113,31 @@
       end: h('input', { class: 'input', id: 'bd-end', type: 'time', value: toTime(v.end_min), step: '60', required: true }),
       cat: h('select', { class: 'select', id: 'bd-cat' }, categoryOptions(v.category_id)),
       notes: h('textarea', { class: 'textarea', id: 'bd-notes', rows: '3' }, v.notes),
-      repeat: h('select', { class: 'select', id: 'bd-repeat' },
-        h('option', { value: '' }, 'Does not repeat'),
-        h('option', { value: 'daily' }, 'Every day'),
-        h('option', { value: 'weekdays' }, 'Weekdays (Mon–Fri)'),
-        h('option', { value: 'weekly' }, 'Weekly on this weekday')),
+      repeat: h('select', { class: 'select', id: 'bd-repeat' }),
     };
+    // Repeat: presets for the start date + Custom… for a new or one-off block; "Change…" for a series.
+    let custom = null;   // { rrule, count, until } from the Custom dialog
+    let pattern = null;  // a series' new pattern, set by Change…
+    const repeatText = h('span', { class: 'field-hint', id: 'bd-repeat-text' });
+    function fillPresets() {
+      const keep = f.repeat.value;
+      const list = TB.repeatDialog.presets(D.isValid(f.date.value) ? f.date.value : v.date);
+      f.repeat.replaceChildren(...list.map((p) => h('option', { value: p.id }, p.label)),
+        custom ? h('option', { value: 'custom' }, TB.rrule.toText(Object.assign({ dtstart: f.date.value }, custom))) : null,
+        h('option', { value: 'pick' }, 'Custom…'));
+      f.repeat.value = [...f.repeat.options].some((o) => o.value === keep) ? keep : custom ? 'custom' : '';
+    }
+    async function pickCustom(prev) {
+      const r = await TB.repeatDialog.open(Object.assign({ date: f.date.value }, custom || {}));
+      if (r) custom = r;
+      fillPresets();
+      f.repeat.value = r ? 'custom' : prev;
+    }
+    function repeatValue() {
+      if (f.repeat.value === 'custom') return custom;
+      const p = TB.repeatDialog.presets(f.date.value).find((x) => x.id === f.repeat.value);
+      return p && p.rrule ? { rrule: p.rrule, count: null, until: null } : null;
+    }
     const err = h('p', { class: 'field-error', role: 'alert', id: 'bd-error' });
     const statusPills = h('div', { class: 'radio-pills', role: 'radiogroup', 'aria-label': 'Status' },
       ['planned', 'done', 'skipped'].map((s) => h('label', null,
@@ -136,12 +157,24 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'bd-cat' }, 'Category'), f.cat),
             rule ? null : h('div', { class: 'field' }, h('label', { for: 'bd-repeat' }, 'Repeat'), f.repeat)),
-          rule ? h('p', { class: 'field-hint' }, icon('repeat', 12), ' ', ruleText(rule)) : null,
+          rule ? h('p', { class: 'field-hint repeat-line' }, icon('repeat', 12), ' ', repeatText, ' ',
+            h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-repeat-change', onclick: async () => {
+              const r = await TB.repeatDialog.open({ date: occ.rule_date, rrule: (pattern || rule).rrule, count: (pattern || rule).count, until: (pattern || rule).until });
+              if (r) { pattern = r; repeatText.textContent = 'Repeats: ' + TB.rrule.toText(Object.assign({ dtstart: rule.dtstart }, r), { jalali: true }) + ' (not saved yet)'; }
+            } }, 'Change…')) : null,
           isNew ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Status'), statusPills),
           task ? h('p', { class: 'field-hint' }, 'Scheduled from inbox task: ', h('strong', null, task.title), task.status === 'done' ? ' (done)' : '') : null,
           h('div', { class: 'field' }, h('label', { for: 'bd-notes' }, 'Notes'), f.notes),
           err);
         form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
+        if (rule) repeatText.textContent = ruleText(rule);
+        else {
+          fillPresets();
+          let prev = '';
+          f.repeat.addEventListener('focus', () => { prev = f.repeat.value; });
+          f.repeat.addEventListener('change', () => { if (f.repeat.value === 'pick') pickCustom(prev); else prev = f.repeat.value; });
+          f.date.addEventListener('change', fillPresets);
+        }
         // Enter in single-line inputs submits; Ctrl/Cmd+Enter submits from the textarea.
         f.notes.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } });
 
@@ -166,10 +199,10 @@
           if (isNew && v.task_id) vals.task_id = v.task_id;
           const statusEl = dlg.querySelector('input[name="bd-status"]:checked');
           if (!isNew && statusEl) vals.status = statusEl.value;
-          const repeat = rule ? '' : f.repeat.value;
+          const repeat = rule ? null : repeatValue();
           try {
             if (repeat) {
-              const ruleRow = { title, category_id: vals.category_id, notes: vals.notes, freq: repeat, by_weekday: repeat === 'weekly' ? TB.recurrence.weekdayBit(vals.date) : 0, start_min: start, end_min: end, dtstart: vals.date };
+              const ruleRow = { title, category_id: vals.category_id, notes: vals.notes, rrule: repeat.rrule, count: repeat.count, until: repeat.until, start_min: start, end_min: end, dtstart: vals.date };
               R.group({ kind: 'create', label: 'Added repeating "' + title + '"' }, () => {
                 R.createRule(ruleRow);
                 if (!isNew) R.deleteBlock(occ.id); // a one-off turned into a series
@@ -184,6 +217,7 @@
             }
             const patch = {};
             for (const k in vals) if (vals[k] !== occ[k]) patch[k] = vals[k];
+            if (pattern) Object.assign(patch, pattern);
             if (!Object.keys(patch).length) { dlg.close(''); return; }
             dlg.close('ok');
             if (await applyChange(occ, patch) && patch.status === 'done') offerTaskDone(occ);

@@ -118,6 +118,70 @@ ALTER TABLE blocks ADD COLUMN moved_count INTEGER NOT NULL DEFAULT 0 CHECK (move
 ALTER TABLE blocks ADD COLUMN swap_group INTEGER REFERENCES change_groups(id) ON DELETE SET NULL;
 `,
     },
+    {
+      version: 5,
+      // RRULE rules (PROMPTv3 6.2, 6.3). A table rebuild: foreign keys are off so DROP TABLE does not cascade into the
+      // override rows in blocks. v1 rules convert losslessly (DAILY / WEEKLY;INTERVAL=1 match v1 exactly).
+      // goal_id is left out: v2 goals were never built.
+      fkOff: true,
+      up(db) {
+        const keep = TB.sqlite.all("SELECT sql FROM sqlite_master WHERE tbl_name = 'recurrence_rules' AND type IN ('index','trigger') AND sql IS NOT NULL", null, db);
+        db.exec(`
+CREATE TABLE recurrence_rules_new (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'block' CHECK (kind IN ('block','task','deadline')),
+  title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  rrule TEXT NOT NULL CHECK (rrule GLOB 'FREQ=*'),
+  start_min INTEGER CHECK (start_min IS NULL OR start_min BETWEEN 0 AND 1439),
+  end_min INTEGER CHECK (end_min IS NULL OR end_min BETWEEN 1 AND 1440),
+  dtstart TEXT NOT NULL, until TEXT,
+  count INTEGER CHECK (count IS NULL OR count BETWEEN 1 AND 1000),
+  last_date TEXT,
+  mode TEXT NOT NULL DEFAULT 'schedule' CHECK (mode IN ('schedule','after_completion')),
+  skip_holidays INTEGER NOT NULL DEFAULT 0 CHECK (skip_holidays IN (0,1)),
+  locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0,1)),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  CHECK (until IS NULL OR count IS NULL), CHECK (until IS NULL OR until >= dtstart),
+  CHECK (kind <> 'block' OR (start_min IS NOT NULL AND end_min IS NOT NULL AND end_min > start_min)),
+  CHECK (mode = 'schedule' OR kind = 'task')
+) STRICT;
+INSERT INTO recurrence_rules_new (id, kind, title, notes, category_id, rrule, start_min, end_min,
+  dtstart, until, count, last_date, mode, skip_holidays, locked, created_at, updated_at)
+SELECT id, 'block', title, notes, category_id,
+  'FREQ=' || CASE freq WHEN 'daily' THEN 'DAILY' ELSE 'WEEKLY' END || ';INTERVAL=1' ||
+  CASE freq WHEN 'daily' THEN '' WHEN 'weekdays' THEN ';BYDAY=MO,TU,WE,TH,FR'
+    ELSE ';BYDAY=' || rtrim((CASE WHEN by_weekday & 2 THEN 'MO,' ELSE '' END) || (CASE WHEN by_weekday & 4 THEN 'TU,' ELSE '' END)
+      || (CASE WHEN by_weekday & 8 THEN 'WE,' ELSE '' END) || (CASE WHEN by_weekday & 16 THEN 'TH,' ELSE '' END)
+      || (CASE WHEN by_weekday & 32 THEN 'FR,' ELSE '' END) || (CASE WHEN by_weekday & 64 THEN 'SA,' ELSE '' END)
+      || (CASE WHEN by_weekday & 1 THEN 'SU,' ELSE '' END), ',') END ||
+  ';WKST=' || COALESCE((SELECT CASE value WHEN '0' THEN 'SU' WHEN '1' THEN 'MO' WHEN '2' THEN 'TU' WHEN '3' THEN 'WE'
+    WHEN '4' THEN 'TH' WHEN '5' THEN 'FR' WHEN '6' THEN 'SA' END FROM settings WHERE key = 'week_start'), 'MO'),
+  start_min, end_min, dtstart, until, NULL, until, 'schedule', 0, 0, created_at, updated_at
+FROM recurrence_rules;
+DROP TABLE recurrence_rules;
+ALTER TABLE recurrence_rules_new RENAME TO recurrence_rules;
+`);
+        for (const k of keep) db.exec(k.sql);
+        db.exec(`
+CREATE TABLE rule_dates (rule_id INTEGER NOT NULL REFERENCES recurrence_rules(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('ex','add')),
+  PRIMARY KEY (rule_id, date, kind)) STRICT;
+CREATE TABLE rule_pauses (id INTEGER PRIMARY KEY,
+  rule_id INTEGER NOT NULL REFERENCES recurrence_rules(id) ON DELETE CASCADE,
+  start_date TEXT NOT NULL, end_date TEXT,
+  reason TEXT NOT NULL DEFAULT '', CHECK (end_date IS NULL OR end_date >= start_date)) STRICT;
+ALTER TABLE tasks ADD COLUMN rule_id INTEGER REFERENCES recurrence_rules(id) ON DELETE SET NULL;
+CREATE TABLE task_completions (id INTEGER PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  rule_id INTEGER REFERENCES recurrence_rules(id) ON DELETE SET NULL,
+  occurrence_date TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('done','skipped')), at TEXT NOT NULL) STRICT;
+CREATE INDEX idx_rule_pauses ON rule_pauses(rule_id);
+CREATE INDEX idx_task_completions ON task_completions(task_id, occurrence_date);
+CREATE INDEX idx_rules_range ON recurrence_rules(kind, dtstart, last_date);
+`);
+      },
+    },
   ];
 
   const SETTINGS_DEFAULTS = {
@@ -131,6 +195,7 @@ ALTER TABLE blocks ADD COLUMN swap_group INTEGER REFERENCES change_groups(id) ON
     pomodoro_break_min: 5,
     last_view: 'week',
     calendar: 'gregorian', // main calendar: 'gregorian' | 'persian' (the other one is shown small)
+    work_days: [6, 0, 1, 2, 3], // Sat–Wed: what 'every workday' means
   };
 
   const SEED_CATEGORIES = [

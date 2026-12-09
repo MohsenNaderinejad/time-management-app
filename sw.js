@@ -3,7 +3,7 @@
 // FILES and BUILD are written by `python3 tools/stamp-sw.py`: run it after changing any shipped file,
 // or installed apps keep the old code (the e2e suite fails until you do).
 const VERSION = '2.0.0'; // = TB.config.APP_VERSION
-const BUILD = '5a7234d449da';
+const BUILD = '21a270211233';
 const CACHE = 'timebox-' + VERSION + '-' + BUILD;
 const FILES = [
   // <files>
@@ -35,12 +35,13 @@ const FILES = [
   './js/db/adapter-local.js',
   './js/db/adapter-gdrive.js',
   './js/db/storage.js',
+  './js/domain/rrule.js',
+  './js/domain/nlrepeat.js',
   './js/domain/recurrence.js',
   './js/domain/layout.js',
   './js/domain/quickadd.js',
   './js/domain/stats.js',
   './js/domain/changelog.js',
-  './js/domain/rrule.js',
   './js/ui/state.js',
   './js/ui/toast.js',
   './js/ui/undo.js',
@@ -50,6 +51,7 @@ const FILES = [
   './js/ui/grid.js',
   './js/ui/drag.js',
   './js/ui/touch.js',
+  './js/ui/repeat-dialog.js',
   './js/ui/block-dialog.js',
   './js/ui/categories.js',
   './js/ui/inbox.js',
