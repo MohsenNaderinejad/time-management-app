@@ -12,6 +12,7 @@
 <script defer src="../js/core/ns.js"></script>
 <script defer src="../js/core/bus.js"></script>
 <script defer src="../js/core/dates.js"></script>
+<script defer src="../js/core/tz.js"></script>
 <script defer src="../js/domain/recurrence.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
@@ -296,6 +297,45 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(TB.stats.nextFree(day, 661, 30, 480, 1440, 15), 675);   // rounds up to the slot
     eq(TB.stats.nextFree(day, 1400, 60, 480, 1440, 15), null); // no room before the day ends
   });
+
+  // ---------- tz (5.3) ----------
+  {
+    const Z = TB.tz, iso = (t) => new Date(t).toISOString().slice(0, 16);
+    test('tz: Tehran is fixed +03:30 (no DST since 2022)', () => {
+      eq(iso(Z.instantOf('2027-01-05', 1439, 'Asia/Tehran')), '2027-01-05T20:29');
+      eq(Z.offsetMin(Date.UTC(2026, 6, 1), 'Asia/Tehran'), 210);
+      eq(Z.staleTzdata(), false);
+    });
+    test('tz: AoE 2027-05-15 23:59 → 2027-05-16 11:59 UTC = 15:29 Tehran', () => {
+      const t = Z.instantOf('2027-05-15', 1439, Z.AOE);
+      eq(iso(t), '2027-05-16T11:59');
+      eq(Z.wallOf(t, 'Asia/Tehran'), { date: '2027-05-16', min: 15 * 60 + 29 });
+      eq(Z.label(Z.AOE), 'AoE');
+    });
+    test('tz: spring-forward gap resolves after the gap, fall-back overlap to the earlier', () => {
+      eq(iso(Z.instantOf('2027-03-14', 150, 'America/Los_Angeles')), '2027-03-14T10:30');
+      eq(iso(Z.instantOf('2027-11-07', 90, 'America/Los_Angeles')), '2027-11-07T08:30');
+      eq(iso(Z.instantOf('2027-07-01', 600, 'Europe/Berlin')), '2027-07-01T08:00');
+    });
+    test('tz: wallOf ∘ instantOf is the identity outside gaps (random)', () => {
+      for (let i = 0; i < 300; i++) {
+        const tz = ['Asia/Tehran', 'America/Los_Angeles', 'Europe/Berlin', 'Etc/GMT+12', 'UTC'][i % 5];
+        const date = D.addDays('2026-01-01', (i * 37) % 900), min = (i * 53) % 1440;
+        const w = Z.wallOf(Z.instantOf(date, min, tz), tz);
+        if (Z.offsetMin(Z.instantOf(date, min, tz), tz) === Z.offsetMin(Z.instantOf(date, min, tz) - 3 * 36e5, tz)) eq(w, { date, min }, tz + ' ' + date + ' ' + min);
+      }
+    });
+    test('tz: invalid zones are rejected', () => {
+      eq([Z.isValidZone('Asia/Tehran'), Z.isValidZone('Mars/Olympus'), Z.isValidZone(''), Z.isValidZone(null)], [true, false, false, false]);
+    });
+    test('tz: agrees with Temporal when present', () => {
+      if (typeof Temporal === 'undefined') return;
+      for (const [d, m, tz] of [['2027-03-14', 150, 'America/Los_Angeles'], ['2027-11-07', 90, 'America/Los_Angeles'], ['2027-05-15', 1439, 'Etc/GMT+12']]) {
+        const pd = Temporal.PlainDateTime.from(d + 'T' + D.fmtMin(m));
+        eq(Z.instantOf(d, m, tz), pd.toZonedDateTime(tz, { disambiguation: 'compatible' }).epochMilliseconds);
+      }
+    });
+  }
 
   // ---------- changelog (5.2) ----------
   {

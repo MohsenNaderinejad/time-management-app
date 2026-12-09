@@ -68,7 +68,12 @@
   // shortcut: a sticky toast stands in for a banner; a full banner comes with the redesigned shell.
   TB.bus.on('storage:readonly', () => TB.toast.show({ text: 'Timebox is open in another tab. This tab is read-only.', ms: 864e5, action: { label: 'Use this tab instead', run: () => TB.storage.takeOver() } }));
   TB.bus.on('storage:newer', () => TB.toast.show({ text: 'Saved by a newer Timebox. Reload to update. Nothing here is saved until then.', ms: 864e5, action: { label: 'Reload', run: () => location.reload() } }));
-  TB.bus.on('db:ready', () => { st.load(); mount(); });
+  TB.bus.on('db:ready', () => {
+    st.load(); mount();
+    let warned = false;
+    try { warned = localStorage.getItem('tb.tzwarned') === '1'; localStorage.setItem('tb.tzwarned', TB.tz.staleTzdata() ? '1' : '0'); } catch (_) { /* private mode: warn every launch */ }
+    if (TB.tz.staleTzdata() && !warned) TB.toast.show({ text: "This device's time zone data is outdated: Tehran deadline times may be off by an hour. Update the system or browser.", ms: 15000 });
+  });
   TB.bus.on('db:replaced', () => { st.load(); TB.bus.emit('settings:changed'); queueRender(); });
   for (const evt of ['data:changed', 'view:changed', 'settings:changed']) TB.bus.on(evt, queueRender);
 
