@@ -25,6 +25,7 @@
   let releaseLock = null;
   let askedPersist = false;
   let backupDone = Promise.resolve(); // a pushed file never replaces the remote before its pre-migration copy exists
+  let driveBackup = null;             // { bytes, name }: pre-migration copy still to upload before the first Drive push
 
   // ---------- Sync decision ----------
   // Why this never loses data silently:
@@ -54,14 +55,21 @@
   const quiet = (e) => transient(e) || (e && e.name === 'AuthError');
 
   // Validates and migrates bytes into a new connection (not yet current).
-  // If migrations are pending, the untouched bytes are kept first (snapshot + download).
-  function loadValidated(bytes) {
+  // kind = the adapter kind when these bytes are the working file (not an import or a preview). Then:
+  // - pending migrations keep the untouched bytes first (snapshot + Drive copy or download);
+  // - a file from a newer Timebox opens read-only, unmigrated, and is never pushed (an old cached shell must not damage it).
+  // Imports of a newer file throw NewerSchemaError instead.
+  function loadValidated(bytes, kind) {
     let db;
     try { db = TB.sqlite.load(bytes); } catch (_) { throw notTimebox(); }
     if (!TB.schema.hasSchema(db)) { db.close(); throw notTimebox(); }
-    const M = TB.schema.MIGRATIONS;
     const from = TB.schema.currentVersion(db);
-    if (from < M[M.length - 1].version) backupDone = keepPreMigration(bytes, from, TB.repo.countBlocks(db));
+    if (kind && from > TB.schema.LATEST) {
+      readOnly = true;
+      TB.bus.emit('storage:newer');
+      return { db, migrated: 0 };
+    }
+    if (kind && from < TB.schema.LATEST) backupDone = keepPreMigration(bytes, from + 1, TB.repo.countBlocks(db), kind);
     try {
       return { db, migrated: TB.schema.migrate(db) };
     } catch (e) {
@@ -111,7 +119,7 @@
     if (!bytes || !A[mode]) return { state: 'none' };
     if (mode === 'gdrive') A.gdrive.use({ id: meta.fileId, name: meta.fileName });
     // Open the cached copy right away (instant, offline); syncing happens afterwards.
-    const { db, migrated } = loadValidated(bytes);
+    const { db, migrated } = loadValidated(bytes, mode);
     activate(db, A[mode], meta.baseRev, meta.dirty);
     if (migrated) markChanged();
     if (adapter.head) background();
@@ -148,7 +156,7 @@
   async function openRemote(ad) {
     try {
       const { bytes, rev } = await ad.pull();
-      const { db, migrated } = loadValidated(bytes);
+      const { db, migrated } = loadValidated(bytes, ad.kind);
       activate(db, ad, rev);
       await persist();
       if (migrated) markChanged();
@@ -175,7 +183,7 @@
     if (!h) return null;
     try {
       const f = await h.getFile();
-      const { db, migrated } = loadValidated(new Uint8Array(await f.arrayBuffer()));
+      const { db, migrated } = loadValidated(new Uint8Array(await f.arrayBuffer()), 'fsaccess');
       await A.fsaccess.remember(h);
       activate(db, A.fsaccess, String(f.lastModified));
       await persist();
@@ -372,6 +380,11 @@
     const w = writes;
     try {
       await backupDone;
+      if (driveBackup && adapter.kind === 'gdrive') {
+        await adapter.pushCopy(driveBackup.bytes, driveBackup.name);
+        TB.bus.emit('toast', { text: 'Backup saved in Drive: ' + driveBackup.name });
+        driveBackup = null;
+      }
       if (localPending) await saveLocal(); // the cache is never behind the remote
       const r = await adapter.push(TB.sqlite.exportBytes(), meta.baseRev);
       if (r.gone) {
@@ -443,7 +456,7 @@
   async function pullAndActivate(msg) {
     try {
       const { bytes, rev } = await adapter.pull();
-      const { db, migrated } = loadValidated(bytes);
+      const { db, migrated } = loadValidated(bytes, adapter.kind);
       activate(db, adapter, rev);
       meta.lastPullAt = D.stamp();
       await persist();
@@ -549,9 +562,11 @@
     return true;
   }
 
-  async function keepPreMigration(bytes, v, blocks) {
-    const name = 'timebox-pre-v' + v + '.sqlite';
-    download(bytes, name);
+  // v = the first migration about to run. Drive mode uploads the copy right before the first push; other modes download it.
+  async function keepPreMigration(bytes, v, blocks, kind) {
+    const name = 'timebox-pre-v' + v + '-' + D.today() + '.sqlite';
+    if (kind === 'gdrive') driveBackup = { bytes, name };
+    else { download(bytes, name); TB.bus.emit('toast', { text: 'Backup downloaded: ' + name }); }
     try { await C.put('snapshots', D.today() + '-pre-v' + v, { bytes, blocks, file: name, at: D.stamp() }); } catch (e) { console.warn('[TB.storage] pre-migration snapshot failed', e); }
   }
 

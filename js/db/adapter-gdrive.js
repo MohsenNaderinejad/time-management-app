@@ -165,7 +165,8 @@
       file = { id: m.id, name: m.name };
       return { rev: m.md5Checksum };
     },
-    pushCopy: (bytes) => create(bytes, 'timebox-conflict-' + TB.device.label.replace(/[^\w-]+/g, '_') + '-' + stampName() + '.sqlite', 'conflict'),
+    // Listed with the conflict copies in Settings, so a pre-migration backup can be opened or restored the same way.
+    pushCopy: (bytes, name) => create(bytes, name || 'timebox-conflict-' + TB.device.label.replace(/[^\w-]+/g, '_') + '-' + stampName() + '.sqlite', 'conflict'),
     signOut() {
       if (token && window.google) google.accounts.oauth2.revoke(token, () => {});
       token = null;

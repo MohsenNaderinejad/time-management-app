@@ -121,22 +121,34 @@ CREATE INDEX idx_tasks_status     ON tasks(status, sort_order);
     return TB.sqlite.get('SELECT COALESCE(MAX(version),0) AS v FROM schema_version', null, db).v;
   }
 
+  const LATEST = MIGRATIONS[MIGRATIONS.length - 1].version;
+
   // Returns the number of migrations applied. Throws (after rollback) on failure.
+  // fkOff migrations (table rebuilds) run with foreign keys off, then must pass foreign_key_check before COMMIT;
+  // the PRAGMA is a no-op inside a transaction, so it is switched before BEGIN and back after.
   function migrate(db) {
     db.run('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL) STRICT;');
     const current = currentVersion(db);
+    if (current > LATEST) throw Object.assign(new Error('Saved by a newer Timebox. Reload to update.'), { name: 'NewerSchemaError' });
     let applied = 0;
     for (const m of MIGRATIONS) {
       if (m.version <= current) continue;
+      if (m.fkOff) db.run('PRAGMA foreign_keys = OFF;');
       try {
         db.exec('BEGIN;');
-        db.exec(m.up);
+        if (typeof m.up === 'function') m.up(db); else db.exec(m.up);
+        if (m.fkOff) {
+          const bad = TB.sqlite.all('PRAGMA foreign_key_check', null, db);
+          if (bad.length) throw new Error(bad.length + ' broken reference(s), first in ' + bad[0].table);
+        }
         db.run('INSERT INTO schema_version (version, applied_at) VALUES (?, ?)', [m.version, TB.dates.stamp()]);
         db.exec('COMMIT;');
         applied++;
       } catch (e) {
         try { db.exec('ROLLBACK;'); } catch (_) { /* already rolled back */ }
         throw new Error('Migration to v' + m.version + ' failed: ' + e.message);
+      } finally {
+        if (m.fkOff) db.run('PRAGMA foreign_keys = ON;');
       }
     }
     return applied;
@@ -152,5 +164,5 @@ CREATE INDEX idx_tasks_status     ON tasks(status, sort_order);
     db.exec('COMMIT;');
   }
 
-  TB.schema = { MIGRATIONS, SETTINGS_DEFAULTS, SEED_CATEGORIES, hasSchema, currentVersion, migrate, seed };
+  TB.schema = { MIGRATIONS, LATEST, SETTINGS_DEFAULTS, SEED_CATEGORIES, hasSchema, currentVersion, migrate, seed };
 })();

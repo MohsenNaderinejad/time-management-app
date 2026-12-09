@@ -215,6 +215,24 @@ T.check("switch with an existing file: replaced in place", r["from"] == "local" 
         and "Device-only block" in drive_titles() and "My v1 block" not in drive_titles(), r)
 W.close()
 
+# ---- an older file in Drive: the untouched copy is uploaded before the migrated file replaces it ----
+import base64
+old = base64.b64decode(B.js("""(()=>{ const db = TB.sqlite.load(); db.exec(TB.schema.MIGRATIONS[0].up);
+  db.run("INSERT INTO schema_version VALUES (1, 'x')");
+  db.run("INSERT INTO blocks (date, start_min, end_min, title, created_at, updated_at) VALUES ('2026-12-01', 60, 90, 'Old drive block', 'x', 'x')");
+  const b = db.export(); db.close(); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); })()"""))
+FAKE._set(FAKE.by_role("db")[0]["id"], old)
+B.js("TB.adapters.gdrive.pushDelay = 300; TB.storage.syncNow()")
+B.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Old drive block')", 8)
+wait_synced(B)
+name = "timebox-pre-v2-" + B.js("TB.dates.today()") + ".sqlite"
+copies = [f for f in FAKE.by_role("conflict") if f["name"] == name]
+T.check("pre-migration copy uploaded to Drive, untouched", len(copies) == 1 and copies[0]["data"] == old, [f["name"] for f in FAKE.by_role("conflict")])
+with tempfile.NamedTemporaryFile(suffix=".sqlite") as f:
+    f.write(FAKE.by_role("db")[0]["data"]); f.flush()
+    v = sqlite3.connect(f.name).execute("SELECT max(version) FROM schema_version").fetchone()[0]
+T.check("then the migrated file is pushed", v == B.js("TB.schema.LATEST"), v)
+
 # Chrome logs the fake 401 responses as resource errors; anything else is a real failure.
 for name, c in (("A", A), ("B", B)):
     c.drain()

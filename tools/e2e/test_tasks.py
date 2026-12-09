@@ -82,12 +82,40 @@ J("""(async()=>{
 J("void TB.storage.openExisting()")
 c.wait("TB.storage.fileName === 'old.sqlite'", 5)
 time.sleep(1.6)  # migration marks the DB dirty → autosave
-T.check('migration: schema at v2', J("TB.schema.currentVersion(TB.sqlite.db)") == 2)
+T.check('migration: schema at latest', J("TB.schema.currentVersion(TB.sqlite.db) === TB.schema.LATEST"))
 T.check('migration: old task kept with priority 0', json.loads(J("JSON.stringify(TB.repo.listTasks().map(t=>[t.title,t.priority]))")) == [['Old task', 0]])
 on_disk = J("""(async()=>{const h=await (await navigator.storage.getDirectory()).getFileHandle('old.sqlite');
   const db = TB.sqlite.load(new Uint8Array(await (await h.getFile()).arrayBuffer()));
   const v = TB.schema.currentVersion(db); db.close(); return v; })()""")
-T.check('migration: upgraded file saved to disk', on_disk == 2, on_disk)
-pre = J("TB.storage.listSnapshots().then(s=>s.filter(x=>x.date.endsWith('-pre-v1')).map(x=>[x.file,x.blocks]))")
-T.check('migration: pre-migration copy kept in IndexedDB', pre == [['timebox-pre-v1.sqlite', 0]], pre)
+T.check('migration: upgraded file saved to disk', on_disk == J("TB.schema.LATEST"), on_disk)
+pre = J("TB.storage.listSnapshots().then(s=>s.filter(x=>x.date.endsWith('-pre-v2')).map(x=>[x.file,x.blocks]))")
+T.check('migration: pre-migration copy kept in IndexedDB', pre == [['timebox-pre-v2-' + J("TB.dates.today()") + '.sqlite', 0]], pre)
+
+# fkOff runner: a rebuild migration that leaves a broken reference rolls back whole
+bad = J("""(()=>{
+  const db = TB.sqlite.load(); TB.schema.migrate(db);
+  db.run("INSERT INTO categories (name, slug, color, created_at) VALUES ('C','c','#123456','x')");
+  db.run("INSERT INTO tasks (title, category_id, created_at, updated_at) VALUES ('T', 1, 'x', 'x')");
+  const M = TB.schema.MIGRATIONS, n = TB.schema.LATEST + 1;
+  M.push({ version: n, fkOff: true, up: 'DELETE FROM categories;' });
+  let err = ''; try { TB.schema.migrate(db); } catch (e) { err = e.message; } finally { M.pop(); }
+  const r = [err, TB.schema.currentVersion(db), TB.sqlite.get('SELECT count(*) AS n FROM categories', null, db).n,
+    TB.sqlite.get('PRAGMA foreign_keys', null, db).foreign_keys];
+  db.close(); return JSON.stringify(r); })()""")
+bad = json.loads(bad)
+T.check('migration: fkOff runner rolls back on a broken reference', 'broken reference' in bad[0] and bad[1:] == [J("TB.schema.LATEST"), 1, 1], bad)
+
+# Newer-schema guard: a file from a newer Timebox opens read-only and is never written
+J("""(async()=>{
+  const db = TB.sqlite.load(); TB.schema.migrate(db); TB.schema.seed(db);
+  db.run("INSERT INTO schema_version VALUES (?, 'x')", [TB.schema.LATEST + 1]);
+  const h = await (await navigator.storage.getDirectory()).getFileHandle('newer.sqlite', { create: true });
+  const w = await h.createWritable(); await w.write(db.export()); await w.close(); db.close();
+  window.__pick.open = 'newer.sqlite';
+})()""")
+J("void TB.storage.openExisting()")
+c.wait("TB.storage.fileName === 'newer.sqlite'", 5)
+T.check('newer schema: tab goes read-only with the update message', J("TB.storage.readOnly") and 'newer Timebox' in J("document.getElementById('toasts').textContent"))
+blocked = J("(()=>{ try { TB.repo.createTask({ title: 'nope' }); return 'wrote'; } catch (e) { return e.message; } })()")
+T.check('newer schema: writes are refused', blocked != 'wrote', blocked)
 T.finish(c)
