@@ -83,6 +83,7 @@ A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Offline edi
 T.check("other device pulls on focus with a toast", "Updated from Drive" in A.js("document.getElementById('toasts').textContent"))
 
 # ---- periodic check: no focus event needed (interval shortened for the test) ----
+orig_check = A.js("TB.config.SYNC_CHECK_MS")
 A.js("TB.config.SYNC_CHECK_MS = 1000")
 add(B, "Seen by the timer"); B.js("TB.storage.flush()"); wait_synced(B)
 A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Seen by the timer')", 8)
@@ -94,7 +95,7 @@ T.check("periodic check waits while a dialog is open", not A.js("TB.sqlite.all('
 A.js("document.querySelector('dialog[open]').close('')")
 A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Not under a dialog')", 8)
 T.check("…and pulls once the dialog closes", True)
-A.js("TB.config.SYNC_CHECK_MS = 4000")
+A.js(f"TB.config.SYNC_CHECK_MS = {orig_check}")
 
 
 # ---- conflicts: both changed ----
