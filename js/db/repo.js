@@ -428,15 +428,92 @@
 
   // ---------- Deadlines (PROMPTv3 7) ----------
   const DL = () => TB.deadlines;
-  const getDeadline = (id) => S.get('SELECT * FROM deadlines WHERE id = ?', [id]);
-  // Open and recently closed first by instant. shortcut: loads every deadline row; fine for hundreds, page it past ~5k.
-  const listDeadlines = () => S.all('SELECT * FROM deadlines ORDER BY due_ts, id');
+  // Recurring deadlines (7.7): a template row (rule_id set) is never listed; its instances are virtual objects with
+  // id 'v<template>:<date>' until a change gives one a row (series_id, series_date). Rows carry their ICS uid.
+  const uidOf = (r) => (r.series_id ? 'dl-' + r.series_id + '-' + r.series_date + '@timebox' : r.ext_uid || 'dl-' + r.id + '@timebox');
+  const withUid = (r) => (r ? Object.assign(r, { uid: uidOf(r) }) : r);
+  const VID = /^v(\d+):(\d{4}-\d\d-\d\d)$/;
+  const isVirtual = (id) => typeof id === 'string' && VID.test(id);
+  const ruleOf = (tpl) => S.get('SELECT * FROM recurrence_rules WHERE id = ?', [tpl.rule_id]);
+  const instanceRow = (tplId, date) => withUid(S.get('SELECT * FROM deadlines WHERE series_id = ? AND series_date = ?', [tplId, date]));
+  function virtualOf(tpl, date) {
+    const v = Object.assign({}, tpl, { id: 'v' + tpl.id + ':' + date, rule_id: null, series_id: tpl.id, series_date: date, due_date: date, series_through: null,
+      status: 'open', status_at: null, start_by: tpl.start_by ? TB.dates.addDays(date, TB.dates.diffDays(tpl.due_date, tpl.start_by)) : null });
+    v.due_ts = DL().instant(v);
+    return withUid(v);
+  }
+  // Instances of one template with series_date in [a, b] and after series_through: rows where changed, virtual otherwise.
+  function instancesOf(tpl, a, b) {
+    const rule = ruleOf(tpl);
+    if (!rule) return [];
+    const from = TB.dates.addDays(tpl.series_through || TB.dates.addDays(rule.dtstart, -1), 1);
+    if (b < from) return [];
+    const rows = new Map(S.all('SELECT * FROM deadlines WHERE series_id = ?', [tpl.id]).map((r) => [r.series_date, withUid(r)]));
+    return TB.rrule.expand(rule, a > from ? a : from, b).map((d) => rows.get(d) || virtualOf(tpl, d));
+  }
+  const templates = () => S.all('SELECT * FROM deadlines WHERE rule_id IS NOT NULL');
+  // Panel set per series: every overdue open instance (not informational) plus the next one.
+  function seriesNow(tpl, now) {
+    const out = [];
+    const today = TB.dates.today();
+    for (const x of instancesOf(tpl, '0000-01-01', TB.dates.addDays(today, 800))) {
+      if (typeof x.id === 'number') continue; // changed instances are rows, listed on their own
+      const over = DL().instant(x) < now;
+      if (over && tpl.informational) continue;
+      out.push(x);
+      if (!over) break;
+    }
+    return out;
+  }
+  const getDeadline = (id) => {
+    const m = typeof id === 'string' && VID.exec(id);
+    if (!m) return withUid(S.get('SELECT * FROM deadlines WHERE id = ?', [+id]));
+    const row = instanceRow(+m[1], m[2]);
+    if (row) return row;
+    const tpl = S.get('SELECT * FROM deadlines WHERE id = ?', [+m[1]]);
+    return tpl && tpl.rule_id ? virtualOf(tpl, m[2]) : null;
+  };
+  // Open and closed deadlines (templates replaced by their current instances), by instant.
+  // shortcut: loads every deadline row; fine for hundreds, page it past ~5k.
+  const listDeadlines = () => {
+    const now = Date.now();
+    const rows = S.all('SELECT * FROM deadlines WHERE rule_id IS NULL').map(withUid);
+    for (const t of templates()) rows.push(...seriesNow(t, now));
+    return rows.sort((x, y) => x.due_ts - y.due_ts || String(x.id).localeCompare(String(y.id)));
+  };
   // Deadlines whose instant falls within [a, b] on any clock (a day of margin each side); the caller places them locally.
-  const deadlinesInRange = (a, b) => S.all("SELECT * FROM deadlines WHERE status <> 'cancelled' AND due_ts BETWEEN ? AND ? ORDER BY due_ts",
-    [Date.parse(a + 'T00:00:00Z') - 2 * 864e5, Date.parse(b + 'T00:00:00Z') + 3 * 864e5]);
+  const deadlinesInRange = (a, b) => {
+    const rows = S.all("SELECT * FROM deadlines WHERE status <> 'cancelled' AND rule_id IS NULL AND due_ts BETWEEN ? AND ?",
+      [Date.parse(a + 'T00:00:00Z') - 2 * 864e5, Date.parse(b + 'T00:00:00Z') + 3 * 864e5]).map(withUid);
+    for (const t of templates()) rows.push(...instancesOf(t, TB.dates.addDays(a, -2), TB.dates.addDays(b, 2)).filter((x) => typeof x.id !== 'number'));
+    return rows.sort((x, y) => x.due_ts - y.due_ts);
+  };
+  // Give a virtual instance its row (inside the caller's group); returns the numeric id. Numeric ids pass through.
+  function materialize(id) {
+    if (!isVirtual(id)) return id == null || id === '' ? null : +id;
+    return group({ kind: 'edit', label: 'Changed one date of a repeating deadline' }, () => {
+      const v = getDeadline(id);
+      if (typeof v.id === 'number') return v.id;
+      const ts = now();
+      const row = Object.assign({}, v, { created_at: ts, updated_at: ts });
+      delete row.id; delete row.uid;
+      return insertRow('deadlines', row);
+    });
+  }
+  // Closing the earliest open instance moves series_through past every leading closed one.
+  function advanceSeries(tplId) {
+    const tpl = S.get('SELECT * FROM deadlines WHERE id = ?', [tplId]);
+    if (!tpl || !tpl.rule_id) return;
+    let through = tpl.series_through;
+    for (const x of instancesOf(tpl, '0000-01-01', TB.dates.addDays(TB.dates.today(), 800))) {
+      if (typeof x.id === 'number' && !DL().isOpen(x)) through = x.series_date; else break;
+    }
+    if (through !== tpl.series_through) updateRow('deadlines', tplId, { series_through: through });
+  }
   // Validates a full row and fills due_ts. Throws a readable error.
   function deadlineRow(d) {
     const r = Object.assign({}, d, { title: String(d.title || '').trim() });
+    delete r.uid; // derived, not a column
     if (!r.title) throw new Error('Title is required.');
     if (!DL().KINDS.includes(r.kind)) throw new Error('Unknown kind ' + r.kind);
     if (!TB.dates.isValid(r.due_date)) throw new Error('Pick a due date.');
@@ -450,24 +527,72 @@
     r.due_ts = DL().instant(r);
     return r;
   }
+  // d.rrule (optional) makes a series template; d.children (optional) are sub-deadlines sharing d's zone.
   function createDeadline(d) {
     return group({ kind: 'create', label: 'Added deadline ' + q(String(d.title).trim()) }, () => {
       const ts = now();
       const set = getSettings();
       const kind = d.kind || 'other';
       const reminders = JSON.stringify(set.reminder_defaults[kind] || set.reminder_defaults.other || []);
-      return insertRow('deadlines', deadlineRow(Object.assign({ kind: 'other', tz: set.default_deadline_tz, reminders, hardness: 'hard', informational: 0, priority: 2, status: 'open', notes: '', url: '', location: '', created_at: ts, updated_at: ts }, d)));
+      const row = Object.assign({ kind: 'other', tz: set.default_deadline_tz, reminders, hardness: 'hard', informational: 0, priority: 2, status: 'open', notes: '', url: '', location: '', created_at: ts, updated_at: ts }, d);
+      const { rrule, children } = row;
+      delete row.rrule; delete row.children;
+      if (rrule) {
+        const dtstart = TB.rrule.snapDtstart(TB.rrule.validate(rrule, row.due_date), row.due_date);
+        if (!dtstart) throw new Error('This repeat never happens.');
+        row.rule_id = insertRow('recurrence_rules', ruleRow({ kind: 'deadline', title: String(row.title).trim(), category_id: row.category_id || null, rrule, dtstart, count: d.count || null, until: d.until || null, notes: '', created_at: ts, updated_at: ts }));
+        row.due_date = dtstart;
+        row.series_through = TB.dates.addDays(dtstart, -1);
+        if (row.start_by && row.start_by > dtstart) row.start_by = null;
+      }
+      delete row.count; delete row.until;
+      const id = insertRow('deadlines', deadlineRow(row));
+      for (const c of children || []) createDeadline(Object.assign({ tz: row.tz, category_id: row.category_id || null }, c, { parent_id: id }));
+      return id;
     });
   }
   function updateDeadline(id, patch) {
-    const d = getDeadline(id);
-    const closing = patch.status && patch.status !== d.status;
-    const label = (closing ? 'Marked ' + patch.status + ' ' : 'Edited deadline ') + q(d.title);
+    const d0 = getDeadline(id);
+    const closing = patch.status && patch.status !== d0.status;
+    const label = (closing ? 'Marked ' + patch.status + ' ' : 'Edited deadline ') + q(d0.title);
     group({ kind: 'edit', label }, () => {
+      id = materialize(id);
+      const d = getDeadline(id);
       const extra = closing ? { status_at: now() } : {};
-      updateRow('deadlines', id, Object.assign(deadlineRow(Object.assign({}, d, patch)), extra, { updated_at: now() }));
+      const p = Object.assign({}, patch);
+      const { rrule, count, until } = p; delete p.rrule; delete p.count; delete p.until;
+      updateRow('deadlines', id, Object.assign(deadlineRow(Object.assign({}, d, p)), extra, { updated_at: now() }));
+      // A template's date and pattern are its rule's start and pattern.
+      if (d.rule_id && (rrule !== undefined || p.due_date || p.title)) {
+        const rule = ruleOf(d);
+        const nr = Object.assign({}, rule, { rrule: rrule || rule.rrule, title: getDeadline(id).title }, rrule !== undefined ? { count: count || null, until: until || null } : {});
+        nr.dtstart = TB.rrule.snapDtstart(TB.rrule.validate(nr.rrule, getDeadline(id).due_date), getDeadline(id).due_date);
+        if (!nr.dtstart) throw new Error('This repeat never happens.');
+        updateRow('recurrence_rules', rule.id, Object.assign(ruleRow(nr), { updated_at: now() }));
+        if (nr.dtstart !== getDeadline(id).due_date) updateRow('deadlines', id, deadlineRow(Object.assign(getDeadline(id), { due_date: nr.dtstart })));
+      }
+      if (closing && d.series_id) advanceSeries(d.series_id);
+    });
+    return id;
+  }
+  // Extend… (7.7): history row, new due, status extended.
+  function extendDeadline(id, nd) {
+    const d0 = getDeadline(id);
+    return group({ kind: 'edit', label: 'Extended ' + q(d0.title) }, () => {
+      id = materialize(id);
+      const d = getDeadline(id);
+      const next = deadlineRow(Object.assign({}, d, { due_date: nd.due_date, due_min: nd.due_min, tz: nd.tz, status: 'extended' }));
+      if (next.due_ts <= d.due_ts) throw new Error('The new due time must be later than the current one.');
+      insertRow('deadline_extensions', { deadline_id: id, old_due_date: d.due_date, old_due_min: d.due_min, old_tz: d.tz,
+        new_due_date: next.due_date, new_due_min: next.due_min, new_tz: next.tz, reason: String(nd.reason || '').trim(), at: now() });
+      delete next.uid;
+      updateRow('deadlines', id, Object.assign(next, { status_at: now(), updated_at: now() }));
+      return id;
     });
   }
+  const extensionsOf = (id) => (isVirtual(id) ? [] : S.all('SELECT * FROM deadline_extensions WHERE deadline_id = ? ORDER BY id', [id]));
+  const childrenOf = (id) => (isVirtual(id) ? [] : S.all('SELECT * FROM deadlines WHERE parent_id = ? ORDER BY due_ts', [id]).map(withUid));
+  const ruleOfDeadline = (d) => (d && d.rule_id ? ruleOf(d) : null);
   // Task → deadline links, for linked work W(D) (an occurrence without its own link inherits its task's).
   const taskDeadlineMap = () => new Map(S.all('SELECT id, deadline_id FROM tasks WHERE deadline_id IS NOT NULL').map((t) => [t.id, t.deadline_id]));
   // done(D): minutes of done blocks in W(D), any date.
@@ -484,15 +609,21 @@
         category_id: d.category_id || null, deadline_id: d.id, created_at: ts, updated_at: ts }));
     });
   }
+  // One instance of a series is cancelled, not deleted (it would come back as a virtual one); a template takes its rule along.
   function deleteDeadline(id) {
     const d = getDeadline(id);
+    if (d.series_id) return updateDeadline(id, { status: 'cancelled' });
     group({ kind: 'delete', label: 'Deleted deadline ' + q(d.title) }, () => {
-      // Linked work keeps its history and loses the link; logged here so undo restores it (no silent SET NULL).
-      for (const t of ['blocks', 'tasks'])
-        for (const r of S.all('SELECT id FROM ' + t + ' WHERE deadline_id = ?', [id])) updateRow(t, r.id, { deadline_id: null });
-      for (const c of S.all('SELECT id FROM deadlines WHERE parent_id = ? OR series_id = ?', [id, id])) deleteRow('deadlines', c.id);
-      for (const x of S.all('SELECT id FROM deadline_extensions WHERE deadline_id = ?', [id])) deleteRow('deadline_extensions', x.id);
-      deleteRow('deadlines', id);
+      (function del(id) {
+        // Linked work keeps its history and loses the link; logged here so undo restores it (no silent SET NULL).
+        for (const t of ['blocks', 'tasks'])
+          for (const r of S.all('SELECT id FROM ' + t + ' WHERE deadline_id = ?', [id])) updateRow(t, r.id, { deadline_id: null });
+        for (const c of S.all('SELECT id FROM deadlines WHERE parent_id = ? OR series_id = ?', [id, id])) del(c.id);
+        for (const x of S.all('SELECT id FROM deadline_extensions WHERE deadline_id = ?', [id])) deleteRow('deadline_extensions', x.id);
+        const rule = S.get('SELECT rule_id FROM deadlines WHERE id = ?', [id]).rule_id;
+        deleteRow('deadlines', id);
+        if (rule) deleteRow('recurrence_rules', rule);
+      })(d.id);
     });
   }
   // due_ts is a cache of wall time + zone; a tz database update can move it. Writes (one group) only if something moved.
@@ -510,6 +641,7 @@
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
-    getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
+    getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, materialize, isVirtual,
+    extendDeadline, extensionsOf, childrenOf, ruleOfDeadline, instancesOf, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
   };
 })();

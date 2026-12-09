@@ -200,7 +200,7 @@
             category_id: f.cat.value ? +f.cat.value : null, notes: f.notes.value,
           };
           if (isNew && v.task_id) vals.task_id = v.task_id;
-          if (f.deadline && !(f.repeat.value)) vals.deadline_id = f.deadline.value ? +f.deadline.value : null;
+          if (f.deadline && !(f.repeat.value)) vals.deadline_id = TB.repo.materialize(f.deadline.value); // shortcut: a repeating deadline's date gets its row in its own undo step
           const statusEl = dlg.querySelector('input[name="bd-status"]:checked');
           if (!isNew && statusEl) vals.status = statusEl.value;
           const repeat = rule ? null : repeatValue();

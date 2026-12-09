@@ -43,7 +43,7 @@
     if (document.hidden) { rate = 'stopped'; return; }
     const now = Date.now();
     const cache = new Map();
-    const get = (id) => { if (!cache.has(id)) cache.set(id, TB.repo.getDeadline(+id)); return cache.get(id); };
+    const get = (id) => { if (!cache.has(id)) cache.set(id, TB.repo.getDeadline(id)); return cache.get(id); };
     let fast = false, tierMoved = false;
     for (const el of document.querySelectorAll('[data-countdown]')) {
       if (io && !seen.has(el)) { seen.add(el); io.observe(el); }

@@ -110,7 +110,7 @@
           if (!title.value.trim()) { err.textContent = 'Title is required.'; return; }
           if (Number.isNaN(e2)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
           try {
-            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: dl.value ? +dl.value : null });
+            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: TB.repo.materialize(dl.value) });
             dlg.close('ok');
           } catch (ex) { err.textContent = ex.message; }
         });

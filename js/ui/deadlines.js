@@ -16,6 +16,31 @@
   const REM_PRESETS = [10080, 4320, 1440, 360, 120, 60, 30];
   const remLabel = (m) => (m % 1440 === 0 ? m / 1440 + 'd' : m % 60 === 0 ? m / 60 + 'h' : m + 'm');
   let showClosed = false;
+  // Dialog templates (7.7, plus homework, meeting and seminar). Steps are children dated relative to the main date
+  // (days, time or null = all day); umbrellas are informational so their steps carry the work.
+  const T = (title, kind, min, extra) => Object.assign({ title, kind, min }, extra);
+  const TEMPLATES = {
+    competition: { label: 'Competition', kind: 'contest', min: null, informational: 1, steps: [T('Registration', 'application', 1439, { days: -14 }), T('Submission', 'contest', 1439, { days: -2 }), T('Event day', 'event', null, { days: 0, informational: 1 })] },
+    cfp: { label: 'Call for papers', kind: 'milestone', min: 1439, informational: 1, tz: TZ.AOE, steps: [T('Abstract', 'milestone', 1439, { days: -7 }), T('Paper', 'project', 1439, { days: 0 }), T('Camera-ready', 'milestone', 1439, { days: 30 }), T('Conference', 'event', null, { days: 60, informational: 1 })] },
+    job: { label: 'Job application', kind: 'application', min: 1439, informational: 1, steps: [T('Application', 'application', 1439, { days: 0 }), T('Interview', 'event', 600, { days: 14, informational: 1 })] },
+    homework: { label: 'Homework', kind: 'homework', min: 1439, effort: 180, reminders: [1440, 360] },
+    professor: { label: 'Meeting with a professor', kind: 'event', min: 600, informational: 1, reminders: [1440, 60], steps: [T('Send agenda and questions', 'other', 1080, { days: -1 })] },
+    seminar: { label: 'Seminar or talk', kind: 'event', min: 840, informational: 1, reminders: [1440, 120], steps: [T('Slides ready', 'project', 1439, { days: -2, effort: 240 }), T('Rehearse the talk', 'other', 1200, { days: -1, effort: 60 })] },
+    bill: { label: 'Bill (monthly)', kind: 'bill', min: null, repeat: 'monthday', reminders: [4320, 1440] },
+    birthday: { label: 'Birthday (yearly)', kind: 'birthday', min: null, informational: 1, repeat: 'yearly', reminders: [10080, 1440] },
+  };
+  const isOpenNum = (d) => typeof d.id === 'number';
+  // "2/3 steps done": closed / actionable children (not informational, not cancelled).
+  function stepsText(d) {
+    const kids = R.childrenOf(d.id).filter((c) => !c.informational && c.status !== 'cancelled');
+    return kids.length ? kids.filter((c) => !DL.isOpen(c)).length + '/' + kids.length + ' steps done' : '';
+  }
+  function extendedFrom(d) {
+    if (d.status !== 'extended') return '';
+    const x = R.extensionsOf(d.id).pop();
+    return x ? 'extended from ' + DL.dueText({ due_date: x.old_due_date, due_min: x.old_due_min, tz: x.old_tz }, zone()).split(' · ')[0] : '';
+  }
+  const repeatText = (d) => { const t = d.series_id && R.getDeadline(d.series_id); const r = t && R.ruleOfDeadline(t); return r ? TB.rrule.toText(r) : ''; };
 
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const weekEnd = (today) => D.addDays(D.startOfWeek(today, st.settings.week_start), 6);
@@ -95,7 +120,10 @@
           h('span', { class: 'num' }, DL.dueText(d, zone())),
           d.hardness === 'soft' && !d.informational ? h('span', null, 'soft') : null,
           d.informational ? h('span', null, 'info') : null,
-          c ? h('span', null, c.name) : null),
+          c ? h('span', null, c.name) : null,
+          d.series_id ? h('span', { class: 'dl-repeat' }, icon('repeat', 12), repeatText(d)) : null,
+          extendedFrom(d) ? h('span', { class: 'dl-extended' }, extendedFrom(d)) : null,
+          stepsText(d) ? h('span', { class: 'dl-steps' }, stepsText(d)) : null),
         h('div', { class: 'dl-time-row' },
           h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': String(d.id), 'data-countdown-mode': 'chip' }, DL.chip(d, now, zone())),
           open ? h('span', { class: 'dl-live num', 'data-countdown': String(d.id), 'data-countdown-mode': 'full', 'aria-hidden': 'true' }, '') : null),
@@ -104,6 +132,7 @@
         open && sl && sl.U ? btn('Plan', null, () => plan(d)) : null,
         t === 'overdue' ? [btn('Submitted late', null, () => setStatus(d, 'submitted')), btn('Mark missed', null, () => setStatus(d, 'missed'))]
           : open ? btn('Mark done', 'check', () => setStatus(d, 'done')) : btn('Reopen', null, () => setStatus(d, 'open')),
+        open && !d.informational ? btn('Extend…', null, () => extendDialog(d)) : null,
         btn('Show on calendar', 'calendar', () => showOnCalendar(d)),
         btn('Edit', 'edit', () => openDialog(d))));
   }
@@ -172,7 +201,8 @@
     if (!d) return;
     const now = Date.now(), sl = slackAll([d], now).get(d.id), t = DL.shownTier(DL.tier(d, now), sl), x = DL.split(DL.instant(d) - now);
     const buf = DL.bufferMin(d, st.settings);
-    const work = R.blocksForDeadline(d.id);
+    const work = isOpenNum(d) ? R.blocksForDeadline(d.id) : [];
+    const exts = R.extensionsOf(d.id), kids = R.childrenOf(d.id);
     return modal({
       title: d.title,
       build(dlg) {
@@ -182,6 +212,15 @@
           h('p', { class: 'field-hint' }, [KIND_LABEL[d.kind], d.informational ? 'informational' : d.hardness, PRIO[d.priority] + ' priority', d.effort_min ? '~' + D.fmtDuration(d.effort_min) : '',
             buf ? D.fmtDuration(buf) + ' buffer' : '', d.start_by ? 'start ' + D.label(d.start_by) : ''].filter(Boolean).join(' · ')),
           DL.isOpen(d) ? slackLine(sl) : null,
+          d.series_id ? h('p', { class: 'field-hint' }, icon('repeat', 12), ' ' + repeatText(d)) : null,
+          exts.length ? h('div', null, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Extensions · ' + exts.length)),
+            h('ul', { class: 'dl-work', id: 'dl-ext-history' }, exts.map((x) => h('li', null,
+              h('span', { class: 'num' }, DL.dueText({ due_date: x.old_due_date, due_min: x.old_due_min, tz: x.old_tz }, zone()).split(' · ')[0] + ' → ' + DL.dueText({ due_date: x.new_due_date, due_min: x.new_due_min, tz: x.new_tz }, zone()).split(' · ')[0]),
+              x.reason ? ' · ' + x.reason : '')))) : null,
+          kids.length ? h('div', null, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Steps · ' + (stepsText(d) || kids.length))),
+            h('ul', { class: 'dl-work' }, kids.map((k) => h('li', { 'data-status': DL.isOpen(k) ? 'planned' : 'done' },
+              h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { dlg.close(''); detail(k); } }, k.title),
+              h('span', { class: 'num' }, ' ' + DL.dueText(k, zone()).split(' · ')[0] + (DL.isOpen(k) ? '' : ' · ' + k.status)))))) : null,
           work.length ? h('div', null, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Linked work · ' + work.length)),
             h('ul', { class: 'dl-work' }, work.map((b) => h('li', { 'data-status': b.status }, h('span', { class: 'num' }, D.label(b.date) + ' ' + D.fmtMin(b.start_min) + '–' + D.fmtMin(b.end_min)), ' ', b.title, b.status !== 'planned' ? ' · ' + b.status : '')))) : null,
           d.location ? h('p', null, d.location) : null,
@@ -189,6 +228,7 @@
           d.notes ? h('p', { class: 'dl-notes' }, d.notes) : null),
         h('div', { class: 'dlg-foot' },
           DL.isOpen(d) && sl && sl.U ? h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); plan(d); } }, 'Plan ' + D.fmtDuration(sl.U)) : null,
+          DL.isOpen(d) && !d.informational ? h('button', { type: 'button', class: 'btn', id: 'dl-extend', onclick: () => { dlg.close(''); extendDialog(d); } }, 'Extend…') : null,
           h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); openDialog(d); } }, 'Edit'),
           DL.isOpen(d) ? h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => { dlg.close(''); setStatus(d, 'done'); } }, 'Mark done')
@@ -201,6 +241,7 @@
   // ---------- Plan backwards (7.6): ghost blocks, nothing is placed without a tap ----------
   let planning = null; // { d, ghosts: [{key, date, start_min, end_min}], short }
   function plan(d) {
+    if (!isOpenNum(d)) { try { d = { id: R.materialize(d.id) }; } catch (e) { TB.app.fail(e); return; } }
     d = R.getDeadline(d.id);
     const sl = slackAll([d], Date.now()).get(d.id);
     if (!sl || !sl.U) { TB.toast.show('Nothing to plan: the work is already planned.'); return; }
@@ -303,7 +344,10 @@
   // Open deadlines due in the next 12 months (overdue open ones too: they still need doing).
   function icsText(vtodo, now) {
     const until = now + 366 * 864e5;
-    const items = R.listDeadlines().filter((d) => DL.isOpen(d) && (d.due_ts || DL.instant(d)) <= until);
+    const byId = new Map();
+    for (const d of R.listDeadlines().concat(R.deadlinesInRange(D.today(), D.addDays(D.today(), 366))))
+      if (DL.isOpen(d) && (d.due_ts || DL.instant(d)) <= until ) byId.set(String(d.id), d);
+    const items = [...byId.values()].sort((a, b) => a.due_ts - b.due_ts);
     return TB.ics.exportDeadlines(items, { now, zone: zone(), vtodo, reminderHour: st.settings.reminder_hour });
   }
   async function exportIcs(vtodo) {
@@ -341,8 +385,46 @@
     return list;
   }
 
+  // ---------- Extend… (7.7) ----------
+  function extendDialog(d) {
+    d = R.getDeadline(d.id);
+    const z = zone(), base = D.addDays(d.due_date < D.today() ? D.today() : d.due_date, 1);
+    const f = {
+      date: h('input', { class: 'input', id: 'ext-date', type: 'date', value: base }),
+      time: h('input', { class: 'input', id: 'ext-time', type: 'time', step: '60', value: d.due_min == null ? '' : D.fmtMin(d.due_min) }),
+      tz: h('select', { class: 'select', id: 'ext-tz' }, zoneOptions(d.tz).filter(([v]) => v !== 'other').map(([val, label]) => h('option', { value: val, selected: val === d.tz }, label))),
+      reason: h('input', { class: 'input', id: 'ext-reason', maxlength: '200', placeholder: 'e.g. the professor moved it', autocomplete: 'off' }),
+    };
+    const err = h('p', { class: 'field-error', role: 'alert', id: 'ext-error' });
+    return modal({
+      title: 'Extend ' + d.title,
+      build(dlg) {
+        const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
+        const form = h('form', { class: 'dlg-body stack', id: 'ext-form', novalidate: true },
+          h('p', { class: 'field-hint' }, 'Now due ' + DL.dueText(d, z)),
+          h('div', { class: 'row' }, field('ext-date', 'New date', f.date), field('ext-time', 'Time (empty = all day)', f.time)),
+          field('ext-tz', 'Time zone', f.tz), field('ext-reason', 'Reason (optional)', f.reason), err);
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const m = /^(\d{2}):(\d{2})$/.exec(f.time.value);
+          try {
+            R.extendDeadline(d.id, { due_date: f.date.value, due_min: m ? +m[1] * 60 + +m[2] : null, tz: f.tz.value, reason: f.reason.value });
+            dlg.close('ok');
+            TB.undo.offer('"' + d.title + '" extended');
+          } catch (ex) { err.textContent = ex.message; }
+        });
+        dlg.append(form, h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
+          h('button', { type: 'submit', class: 'btn btn-primary', form: 'ext-form', id: 'ext-go' }, 'Extend')));
+      },
+    });
+  }
+
   function openDialog(d, prefill) {
     const isNew = !d;
+    // One date of a series is edited on its own; the series itself through its template.
+    const tplOf = d && d.series_id ? R.getDeadline(d.series_id) : null;
+    const rule = d && d.rule_id ? R.ruleOfDeadline(d) : null;
     const v = d || Object.assign({ title: '', kind: 'homework', due_date: st.anchor >= D.today() ? st.anchor : D.today(), due_min: 1439, tz: st.settings.default_deadline_tz,
       hardness: 'hard', informational: 0, priority: 2, effort_min: null, category_id: null, url: '', location: '', notes: '' }, prefill);
     const f = {
@@ -363,7 +445,74 @@
       url: h('input', { class: 'input', id: 'dl-url', type: 'url', value: v.url, placeholder: 'https://…' }),
       location: h('input', { class: 'input', id: 'dl-loc', value: v.location }),
       notes: h('textarea', { class: 'textarea', id: 'dl-notes', rows: '3' }, v.notes),
+      tpl: isNew ? h('select', { class: 'select', id: 'dl-template' }, h('option', { value: '' }, 'None'),
+        Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k }, t.label))) : null,
+      repeat: tplOf ? null : h('select', { class: 'select', id: 'dl-repeat' }),
+      parent: h('select', { class: 'select', id: 'dl-parent' }, h('option', { value: '' }, 'None'),
+        R.listDeadlines().filter((x) => typeof x.id === 'number' && !x.series_id && (!d || x.id !== d.id) && (DL.isOpen(x) || x.id === v.parent_id))
+          .map((x) => h('option', { value: String(x.id), selected: x.id === v.parent_id }, x.title))),
     };
+    // Repeat: presets for the due date, Custom… through the repeat dialog. A template shows its pattern.
+    let customRule = rule ? rule.rrule : null;
+    let customEnd = rule ? { count: rule.count, until: rule.until } : { count: null, until: null };
+    let prevRepeat = '';
+    function fillRepeat() {
+      if (!f.repeat) return;
+      const keep = f.repeat.value === 'pick' ? prevRepeat : f.repeat.value || (rule ? 'custom' : '');
+      const list = D.isValid(f.date.value) ? TB.repeatDialog.presets(f.date.value).filter((p) => p.id !== 'workday') : [{ id: '', label: 'Does not repeat', rrule: '' }];
+      const hit = customRule && list.find((p) => p.rrule === customRule);
+      f.repeat.replaceChildren(...list.map((p) => h('option', { value: p.id }, p.label)),
+        customRule && !hit ? h('option', { value: 'custom' }, TB.rrule.toText({ rrule: customRule, dtstart: f.date.value })) : null,
+        h('option', { value: 'pick' }, 'Custom…'));
+      f.repeat.value = hit ? hit.id : keep === 'custom' && customRule ? 'custom' : [...f.repeat.options].some((o) => o.value === keep) ? keep : '';
+    }
+    const repeatRule = () => {
+      if (!f.repeat || !f.repeat.value) return '';
+      if (f.repeat.value === 'custom') return customRule;
+      const p = TB.repeatDialog.presets(f.date.value).find((x) => x.id === f.repeat.value);
+      return p ? p.rrule : '';
+    };
+    if (f.repeat) f.repeat.addEventListener('change', async () => {
+      if (f.repeat.value !== 'pick') { prevRepeat = f.repeat.value; return; }
+      const r = await TB.repeatDialog.open({ date: f.date.value, rrule: customRule || '', count: customEnd.count, until: customEnd.until });
+      if (r && r.rrule) { customRule = r.rrule; customEnd = { count: r.count || null, until: r.until || null }; }
+      fillRepeat();
+      if (r && r.rrule) { const hit = TB.repeatDialog.presets(f.date.value).find((p) => p.rrule === r.rrule); f.repeat.value = hit ? hit.id : 'custom'; }
+      prevRepeat = f.repeat.value;
+    });
+    // Steps (children) from a template: title, date, time; dates follow the main date until edited.
+    let steps = [];
+    const stepsBox = h('div', { class: 'dl-steps-edit', id: 'dl-steps' });
+    function drawSteps() {
+      stepsBox.replaceChildren(...(steps.length ? [h('span', { class: 'field-label' }, 'Steps (sub-deadlines)')] : []), ...steps.map((st0, i) => {
+        const t = h('input', { class: 'input', value: st0.title, 'aria-label': 'Step ' + (i + 1) + ' title', 'data-step': String(i) });
+        const dt = h('input', { class: 'input', type: 'date', value: st0.date, 'aria-label': 'Step ' + (i + 1) + ' date' });
+        const tm = h('input', { class: 'input', type: 'time', step: '60', value: st0.min == null ? '' : D.fmtMin(st0.min), 'aria-label': 'Step ' + (i + 1) + ' time' });
+        t.addEventListener('input', () => { st0.title = t.value; });
+        dt.addEventListener('change', () => { st0.date = dt.value; st0.touched = true; });
+        tm.addEventListener('change', () => { st0.min = minOf(tm.value); });
+        return h('div', { class: 'dl-step-row' }, t, dt, tm, h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-icon', 'aria-label': 'Remove step ' + st0.title, onclick: () => { steps.splice(i, 1); drawSteps(); } }, icon('x', 14)));
+      }));
+    }
+    function applyTemplate(key) {
+      const t = TEMPLATES[key];
+      if (!t) { steps = []; drawSteps(); return; }
+      f.kind.value = t.kind;
+      f.time.value = t.min == null ? '' : D.fmtMin(t.min);
+      f.info.checked = !!t.informational;
+      if (t.tz) { f.tz.value = [...f.tz.options].some((o) => o.value === t.tz) ? t.tz : f.tz.value; }
+      if (t.effort) f.effort.value = String(t.effort);
+      rem = new Set(t.reminders || kindDefaults(t.kind)); remTouched = !!t.reminders; drawRem();
+      if (f.repeat) { fillRepeat(); f.repeat.value = t.repeat || ''; }
+      steps = (t.steps || []).map((x) => Object.assign({}, x, { date: D.isValid(f.date.value) ? D.addDays(f.date.value, x.days) : '' }));
+      drawSteps(); hints();
+    }
+    if (f.tpl) f.tpl.addEventListener('change', () => applyTemplate(f.tpl.value));
+    f.date.addEventListener('change', () => {
+      fillRepeat();
+      if (D.isValid(f.date.value)) for (const x of steps) if (!x.touched) x.date = D.addDays(f.date.value, x.days);
+      drawSteps();
+    });
     // Reminders: offsets in minutes before the deadline. They become alarms in the exported calendar file (7.10).
     const kindDefaults = (k) => (st.settings.reminder_defaults[k] || st.settings.reminder_defaults.other || [1440]).slice();
     let rem = new Set(d ? JSON.parse(d.reminders || '[]') : kindDefaults(v.kind));
@@ -406,24 +555,31 @@
     for (const el of [f.date, f.time, f.tz, f.tzOther]) { el.addEventListener('input', hints); el.addEventListener('change', hints); }
 
     async function remove(dlg) {
-      if (!(await TB.dom.confirm('Delete deadline?', '"' + d.title + '" is deleted. Linked work keeps its history.', 'Delete', 'danger'))) return;
+      if (tplOf) { act(() => { R.deleteDeadline(d.id); dlg.close('deleted'); TB.undo.offer('Skipped "' + d.title + '" on ' + D.label(d.series_date)); }); return; }
+      const what = rule ? 'Every date of "' + d.title + '" is deleted.' : '"' + d.title + '" is deleted' + (R.childrenOf(d.id).length ? ' with its steps' : '') + '.';
+      if (!(await TB.dom.confirm(rule ? 'Delete repeating deadline?' : 'Delete deadline?', what + ' Linked work keeps its history.', 'Delete', 'danger'))) return;
       act(() => { R.deleteDeadline(d.id); dlg.close('deleted'); TB.undo.offer('Deleted deadline "' + d.title + '"'); });
     }
 
     return modal({
-      title: isNew ? 'New deadline' : 'Edit deadline',
+      title: isNew ? 'New deadline' : rule ? 'Edit repeating deadline' : 'Edit deadline',
       build(dlg) {
         const field = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint || null);
         const form = h('form', { class: 'dlg-body stack', id: 'dl-form', novalidate: true },
+          tplOf ? h('p', { class: 'dl-series-note' }, 'Only ' + D.label(d.series_date) + ' of a repeating deadline. ',
+            h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-edit-series', onclick: () => { dlg.close(''); openDialog(tplOf); } }, 'Edit the series')) : null,
+          f.tpl ? field('dl-template', 'Template', f.tpl) : null,
           field('dl-title', 'Title', f.title),
           h('div', { class: 'row' }, field('dl-kind', 'Kind', f.kind), field('dl-prio', 'Priority', f.prio)),
           h('div', { class: 'row' }, field('dl-date', 'Due date', f.date, dateHint), field('dl-time', 'Time (empty = all day)', f.time)),
           h('div', { class: 'field' }, h('label', { for: 'dl-tz' }, 'Time zone'), f.tz, f.tzOther, zoneHint),
+          f.repeat ? field('dl-repeat', 'Repeat', f.repeat) : null,
+          stepsBox,
           h('div', { class: 'row' }, field('dl-hard', 'Type', f.hard), field('dl-effort', 'Effort (min)', f.effort)),
-          h('div', { class: 'row' }, field('dl-startby', 'Can start from (optional)', f.startBy),
+          h('div', { class: 'row row-top' }, field('dl-startby', 'Can start from (optional)', f.startBy),
             field('dl-buffer', 'Buffer before (min)', f.buffer, h('span', { class: 'field-hint' }, 'Finish this early. Empty: ' + st.settings.hard_buffer_pct + ' % of the effort for hard deadlines'))),
           h('label', { class: 'radio-row' }, f.info, 'Informational (an event or result day: countdown only, no effort)'),
-          field('dl-cat', 'Category', f.cat),
+          h('div', { class: 'row' }, field('dl-cat', 'Category', f.cat), rule || tplOf ? null : field('dl-parent', 'Part of', f.parent)),
           h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'dl-rem-label' }, 'Remind me before'), remBox,
             h('div', { class: 'row rem-custom' }, remCustom, remUnit, h('button', { type: 'button', class: 'btn btn-sm', onclick: addCustom }, 'Add')),
             h('span', { class: 'field-hint' }, 'Alarms ring from your calendar app after Export to calendar; Timebox cannot alert you while it is closed.')),
@@ -445,6 +601,18 @@
             reminders: JSON.stringify([...rem].sort((a, b) => b - a)),
             start_by: f.startBy.value || null, buffer_min: buffer,
           };
+          if (!rule && !tplOf) row.parent_id = f.parent.value ? +f.parent.value : null;
+          const rr = repeatRule();
+          if (rr && row.parent_id) { err.textContent = 'A repeating deadline cannot be part of another one.'; return; }
+          // The end (count or date) belongs to the Custom… pattern only; presets repeat without end.
+          const end = f.repeat && f.repeat.value === 'custom' ? customEnd : { count: null, until: null };
+          if (isNew && rr) Object.assign(row, { rrule: rr }, end);
+          if (rule) { if (!rr) { err.textContent = 'To stop repeating, delete the series or end it with Custom… (an end date).'; return; } Object.assign(row, { rrule: rr }, end); }
+          if (isNew && steps.length) {
+            if (steps.some((x) => !x.title.trim() || !D.isValid(x.date))) { err.textContent = 'Every step needs a title and a date.'; return; }
+            if (rr) { err.textContent = 'Steps and repeat do not mix; pick one.'; return; }
+            row.children = steps.map((x) => ({ title: x.title, kind: x.kind, due_date: x.date, due_min: x.min, informational: x.informational || 0, effort_min: x.effort || null }));
+          }
           try {
             if (isNew) {
               R.createDeadline(row);
@@ -458,6 +626,7 @@
           h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
           h('button', { type: 'submit', class: 'btn btn-primary', form: 'dl-form' }, isNew ? 'Add' : 'Save')));
+        fillRepeat();
         hints();
       },
     });
@@ -490,5 +659,5 @@
       list.length > 2 ? h('span', { class: 'month-more' }, '+' + (list.length - 2)) : null);
   }
 
-  TB.deadlinesUI = { panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog, plan, ghostEls, deadlineOptions, slackAll, get planning() { return planning; } };
+  TB.deadlinesUI = { TEMPLATES, extendDialog, panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog, plan, ghostEls, deadlineOptions, slackAll, get planning() { return planning; } };
 })();
