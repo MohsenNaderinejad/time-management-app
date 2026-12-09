@@ -502,13 +502,76 @@
       }
       for (const o of p.overrides || []) insertRow('day_overrides', { date: o.date, kind: o.kind, follows_weekday: o.kind === 'follows' ? o.follows_weekday : null, term_id: o.term_wide ? termId : null, title: o.title || '', source: o.source || 'manual' });
       for (const c of p.courses || []) {
-        const cid = insertRow('courses', { term_id: termId, code: c.code || '', title: c.title, instructor: c.instructor || '', credits: c.credits == null ? 3 : c.credits, category_id: c.category_id || null, notes: '', created_at: ts, updated_at: ts });
+        const category_id = c.category_id || (c.new_category ? createCategory(c.new_category) : null);
+        const cid = insertRow('courses', { term_id: termId, code: c.code || '', title: c.title, instructor: c.instructor || '', credits: c.credits == null ? 3 : c.credits, category_id, notes: '', created_at: ts, updated_at: ts });
         for (const m of c.meetings || []) insertRow('class_meetings', { course_id: cid, type: m.type || 'lecture', weekday: m.weekday, start_min: m.start_min, end_min: m.end_min, room: m.room || '', instructor: m.instructor || '', rotation_slot: m.rotation_slot || null, valid_from: m.valid_from || null, valid_to: m.valid_to || null });
         for (const x of c.assessments || []) saveAssessment(Object.assign({}, x, { course_id: cid }));
       }
       return termId;
     });
   }
+  // ---------- Semester view edits: rows change in place (exceptions are keyed by meeting id) ----------
+  const ACADEMIC = ['academic_years', 'terms', 'term_periods', 'day_overrides', 'courses', 'class_meetings', 'meeting_exceptions'];
+  const ACADEMIC_NAME = { academic_years: 'year', terms: 'term', term_periods: 'period', day_overrides: 'day', courses: 'course', class_meetings: 'meeting', meeting_exceptions: 'session change' };
+  function saveAcademic(table, row) {
+    if (!ACADEMIC.includes(table)) throw new Error('Not a semester table: ' + table);
+    const r = Object.assign({}, row);
+    if ('title' in r && table === 'courses' && !String(r.title).trim()) throw new Error('Title is required.');
+    const cur = r.id ? rowOf(table, r.id) : null;
+    if (table === 'terms') {
+      const t = Object.assign({}, cur, r);
+      r.week_anchor = TB.academic.weekAnchor(t.instr_start, t.wkst); // wkst stays as created
+      if (!(t.start_date <= t.instr_start && t.instr_start <= t.instr_end && t.instr_end <= t.end_date)) throw new Error('Dates must run: term start ≤ classes start ≤ classes end ≤ term end.');
+      if (!(t.week1_slot >= 1 && t.week1_slot <= t.rotation_weeks)) r.week1_slot = 1;
+    }
+    if (['terms', 'courses'].includes(table)) { r.updated_at = now(); if (!cur) r.created_at = now(); }
+    if (table === 'academic_years' && !cur) r.created_at = now();
+    return group({ kind: cur ? 'edit' : 'create', label: (cur ? 'Edited ' : 'Added ') + ACADEMIC_NAME[table] + (r.title || r.name || r.label ? ' ' + q(r.title || r.name || r.label) : '') }, () => {
+      if (cur) { const id = r.id; delete r.id; updateRow(table, id, r); return id; }
+      delete r.id;
+      return insertRow(table, r);
+    });
+  }
+  // Explicit cascade: every dependent row is logged so one undo restores the lot (never ON DELETE).
+  const CHILDREN = {
+    academic_years: [['terms', 'year_id']],
+    terms: [['courses', 'term_id'], ['term_periods', 'term_id'], ['day_overrides', 'term_id']],
+    courses: [['class_meetings', 'course_id'], ['assessments', 'course_id']],
+    class_meetings: [['meeting_exceptions', 'meeting_id']],
+  };
+  function deleteAcademic(table, id) {
+    const r = rowOf(table, id);
+    group({ kind: 'delete', label: 'Deleted ' + ACADEMIC_NAME[table] + (r && (r.title || r.name || r.label) ? ' ' + q(r.title || r.name || r.label) : '') }, () => {
+      (function del(tbl, id) {
+        for (const [child, col] of CHILDREN[tbl] || []) for (const c of S.all('SELECT id FROM ' + child + ' WHERE ' + col + ' = ?', [id])) del(child, c.id);
+        if (tbl === 'courses') for (const d of S.all('SELECT id FROM deadlines WHERE course_id = ?', [id])) updateRow('deadlines', d.id, { course_id: null });
+        deleteRow(tbl, id);
+      })(table, id);
+    });
+  }
+  const yearsAll = () => S.all('SELECT * FROM academic_years ORDER BY start_date');
+  const meetingsOf = (courseId) => S.all('SELECT * FROM class_meetings WHERE course_id = ? ORDER BY weekday, start_min', [courseId]);
+  const assessmentsOf = (courseId) => S.all('SELECT a.*, d.due_date, d.due_min FROM assessments a LEFT JOIN deadlines d ON d.id = a.deadline_id WHERE a.course_id = ? ORDER BY d.due_date, a.id', [courseId]);
+  // Needs attention (8.1): exceptions whose original session is no longer generated, with their course.
+  function orphansAll() {
+    const out = [];
+    for (const t of termsAll()) {
+      const ctx = termCtx(t);
+      const byM = new Map(ctx.meetings.map((m) => [m.id, m]));
+      const courses = new Map(coursesOf(t.id).map((c) => [c.id, c]));
+      for (const x of TB.academic.orphans(t, ctx)) out.push(Object.assign({}, x, { meeting: byM.get(x.meeting_id), course: courses.get(byM.get(x.meeting_id).course_id) }));
+    }
+    return out;
+  }
+  // An orphan becomes a one-off block (its moved or original time) or is dropped.
+  function resolveOrphan(x, makeBlock) {
+    group({ kind: makeBlock ? 'create' : 'delete', label: (makeBlock ? 'Kept ' : 'Dropped ') + q(x.course.title) + ' on ' + TB.dates.label(x.orig_date) }, () => {
+      if (makeBlock && x.kind !== 'cancel') insertRow('blocks', { date: x.new_date || x.orig_date, start_min: x.new_start != null ? x.new_start : x.meeting.start_min, end_min: x.new_end != null ? x.new_end : x.meeting.end_min,
+        title: (x.course.code ? x.course.code + ' ' : '') + x.course.title, category_id: x.course.category_id, notes: [x.room || x.meeting.room, x.note].filter(Boolean).join(' · '), status: x.status || 'planned', created_at: now(), updated_at: now() });
+      deleteRow('meeting_exceptions', x.id);
+    });
+  }
+
   // Assessments become deadlines (8.3): saving one with a date upserts its deadline; an exam with a time and a
   // duration also gets a locked one-off block in the course category. a.date / a.due_min / a.tz are not columns.
   const ASSESS_DL = { quiz: 'exam', midterm: 'exam', final: 'exam', assignment: 'homework', project: 'project', presentation: 'project', other: 'homework' };
@@ -762,6 +825,7 @@
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
     getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, materialize, isVirtual,
     extendDeadline, extensionsOf, childrenOf, ruleOfDeadline, instancesOf,
-    termsInRange, termsAll, termCtx, coursesOf, sessionsInRange, overridesBetween, periodsBetween, sessionChange, closeDays, followsDay, deleteOverride, createSemester, saveAssessment, deleteAssessment, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
+    termsInRange, termsAll, termCtx, coursesOf, sessionsInRange, overridesBetween, periodsBetween, sessionChange, closeDays, followsDay, deleteOverride, createSemester, saveAssessment, deleteAssessment,
+    saveAcademic, deleteAcademic, yearsAll, meetingsOf, assessmentsOf, orphansAll, resolveOrphan, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
   };
 })();

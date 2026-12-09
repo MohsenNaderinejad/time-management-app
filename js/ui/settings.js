@@ -64,6 +64,10 @@
       type: 'button', class: 'day-toggle', 'data-wd': String(wd), 'aria-label': D.DOW_LONG[wd], 'aria-pressed': String(s.work_days.includes(wd)),
       onclick: (e) => e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')),
     }, D.DOW_SHORT[wd].slice(0, 2)));
+    const weekendBtns = [0, 1, 2, 3, 4, 5, 6].map((i) => (s.week_start + i) % 7).map((wd) => h('button', {
+      type: 'button', class: 'day-toggle', 'data-weekend': String(wd), 'aria-label': D.DOW_LONG[wd], 'aria-pressed': String((s.weekend_days || []).includes(wd)),
+      onclick: (e) => e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')),
+    }, D.DOW_SHORT[wd].slice(0, 2)));
     // Theme previews immediately; Cancel puts it back.
     c.theme.addEventListener('change', () => { document.documentElement.dataset.theme = c.theme.value; });
     const err = h('p', { class: 'field-error', role: 'alert' });
@@ -109,7 +113,10 @@
             field('set-remhour', 'All-day reminders at', c.reminder_hour, 'Timebox cannot alert you while it is closed: use Deadlines → Export to calendar, and your calendar app rings the reminders'),
             h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-workdays-label' }, 'Work days'),
               h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),
-              h('span', { class: 'field-hint' }, 'What "every workday" means'))),
+              h('span', { class: 'field-hint' }, 'What "every workday" means')),
+            h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-weekend-label' }, 'Weekend'),
+              h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-weekend-label' }, weekendBtns),
+              h('span', { class: 'field-hint' }, 'Shaded in the calendar'))),
           err,
           h('section', { class: 'settings-section' },
             h('h3', null, 'Data'),
@@ -152,6 +159,7 @@
           for (const k in c) next[k] = ['theme', 'calendar', 'default_deadline_tz', 'plan_strategy'].includes(k) ? c[k].value : Number(c[k].value);
           for (const k of ['plan_window_start', 'plan_window_end']) if (c[k].value === '') next[k] = null;
           next.work_days = workBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => +b.dataset.wd);
+          next.weekend_days = weekendBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => +b.dataset.weekend);
           const problem = validate(next);
           if (problem) { err.textContent = problem; return; }
           try {
