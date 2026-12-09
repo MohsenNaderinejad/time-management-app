@@ -268,3 +268,27 @@
 }
 .plan-ghost:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .plan-ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Semester (8.3): week badge, day menu, bands, weekend and no-class days, class sessions */
+.cal-dayhead { position: relative; }
+.cal-dayhead .dayhead-more {
+  position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0;
+  display: grid; place-items: center; color: var(--text-muted); opacity: 0; transition: opacity var(--transition);
+}
+.cal-dayhead:hover .dayhead-more, .cal-dayhead .dayhead-more:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .cal-dayhead .dayhead-more { opacity: 1; width: 32px; height: 32px; top: 2px; right: 2px; } }
+.week-badge { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; font-size: var(--fs-11); line-height: 1.25; color: var(--text-muted); }
+.week-badge b { font: 600 var(--fs-13)/1.2 var(--font-serif); color: var(--text); }
+.cal-col.is-weekend:not(.is-today) { background-color: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.cal-col.is-noclass { background-image: repeating-linear-gradient(135deg, transparent 0 9px, color-mix(in srgb, var(--text-faint) 12%, transparent) 9px 10px); }
+.term-band {
+  display: block; padding: 0 6px; border-radius: 4px; font-size: var(--fs-11); line-height: 18px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text);
+}
+.term-band[data-kind="holiday"], .term-band[data-kind="closure"] { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+.term-band[data-kind="midterms"], .term-band[data-kind="finals"] { background: color-mix(in srgb, var(--warning) 22%, var(--surface)); }
+.term-band[data-kind="break"], .term-band[data-kind="between"], .term-band[data-kind="reading"], .term-band[data-kind="follows"] { background: var(--surface-2); color: var(--text-muted); }
+.block.is-class { cursor: pointer; }
+.class-type { flex: none; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 15px; background: color-mix(in srgb, var(--cat, var(--text-faint)) 28%, var(--surface)); }
+.month-cell.is-weekend:not(.is-today) { background-color: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
+.month-band { margin-top: 2px; }

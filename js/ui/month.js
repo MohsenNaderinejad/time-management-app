@@ -14,6 +14,7 @@
     const byDate = new Map(dates.map((d) => [d, []]));
     for (const o of occs) if (byDate.has(o.date)) byDate.get(o.date).push(o);
     const dls = TB.deadlinesUI.placed(dates[0], dates[dates.length - 1]);
+    const info = TB.semesterUI.dayInfo(dates);
 
     // Bars are scaled against the busiest day in view, so cells are comparable.
     let maxDay = 60;
@@ -32,10 +33,11 @@
       const total = cats.reduce((t, c) => t + c.minutes, 0);
       const shown = cats.slice(0, MAX_BARS);
       const dl = dls.filter((p) => p.date === d);
-      const label = D.label(d, { long: true }) + (dl.length ? ', ' + dl.length + (dl.length === 1 ? ' deadline: ' : ' deadlines: ') + dl.map((p) => p.d.title).join(', ') : '') + (total ? ', ' + D.fmtHours(total) + ' planned: ' + cats.map((c) => (st.cat(c.category_id) || { name: 'Uncategorized' }).name + ' ' + D.fmtHours(c.minutes)).join(', ') : ', nothing planned');
+      const band = info.get(d).bands[0];
+      const label = D.label(d, { long: true }) + (band ? ', ' + info.get(d).bands.map((b) => b.text).join(', ') : '') + (dl.length ? ', ' + dl.length + (dl.length === 1 ? ' deadline: ' : ' deadlines: ') + dl.map((p) => p.d.title).join(', ') : '') + (total ? ', ' + D.fmtHours(total) + ' planned: ' + cats.map((c) => (st.cat(c.category_id) || { name: 'Uncategorized' }).name + ' ' + D.fmtHours(c.minutes)).join(', ') : ', nothing planned');
       grid.append(h('button', {
         type: 'button',
-        class: 'month-cell' + (D.sameMonth(d, st.anchor) ? '' : ' is-out') + (d === today ? ' is-today' : ''),
+        class: 'month-cell' + (D.sameMonth(d, st.anchor) ? '' : ' is-out') + (d === today ? ' is-today' : '') + (info.get(d).weekend ? ' is-weekend' : '') + (info.get(d).noClass ? ' is-noclass' : ''),
         'aria-label': label + '. Open day.',
         onclick: () => st.openDay(d),
       },
@@ -49,6 +51,7 @@
           h('i', { style: { width: Math.max(8, (c.minutes / maxDay) * 100) + '%' } }),
           h('span', null, (cat ? cat.name : 'Uncategorized')));
       }),
+      band ? h('span', { class: 'term-band month-band', 'data-kind': band.kind, 'aria-hidden': 'true' }, band.text) : null,
       cats.length > MAX_BARS ? h('span', { class: 'month-more' }, '+' + (cats.length - MAX_BARS)) : null,
       TB.deadlinesUI.monthChips(dl)));
     }

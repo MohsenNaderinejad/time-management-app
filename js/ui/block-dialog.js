@@ -48,6 +48,7 @@
   // ---------- Mutations ----------
   // Apply field changes to an occurrence. Resolves true if something was saved.
   async function applyChange(occ, patch) {
+    if (occ.source === 'class') return TB.semesterUI.applyChange(occ, patch);
     try {
       if (!occ.rule_id) {
         R.updateBlock(occ.id, patch);
@@ -77,6 +78,7 @@
   const toggleDone = (occ) => setStatus(occ, occ.status === 'done' ? 'planned' : 'done');
 
   async function remove(occ) {
+    if (occ.source === 'class') return TB.semesterUI.remove(occ);
     let scope = 'only';
     if (occ.rule_id) {
       scope = await askScope(occ, 'Delete');
@@ -235,7 +237,7 @@
 
   TB.blocks = {
     openNew: (prefill) => open(null, prefill),
-    openEdit: (occ) => open(occ),
+    openEdit: (occ) => (occ.source === 'class' ? TB.semesterUI.session(occ) : open(occ)),
     applyChange, toggleDone, setStatus, remove, createFromTask, askScope, ruleText,
   };
 })();

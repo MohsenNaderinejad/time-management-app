@@ -427,6 +427,124 @@
     });
   }
 
+  // ---------- Semesters (PROMPTv3 8): sessions are virtual; edits are exceptions keyed (meeting, original date) ----------
+  const termsInRange = (a, b) => S.all('SELECT * FROM terms WHERE start_date <= ? AND end_date >= ? ORDER BY start_date', [b, a]);
+  const termsAll = () => S.all('SELECT * FROM terms ORDER BY start_date');
+  function termCtx(t) {
+    const meetings = S.all('SELECT m.* FROM class_meetings m JOIN courses c ON c.id = m.course_id WHERE c.term_id = ?', [t.id]);
+    return {
+      periods: S.all('SELECT * FROM term_periods WHERE term_id = ? ORDER BY start_date', [t.id]),
+      overrides: S.all('SELECT * FROM day_overrides WHERE term_id IS NULL OR term_id = ? ORDER BY date', [t.id]),
+      meetings,
+      exceptions: S.all('SELECT x.* FROM meeting_exceptions x JOIN class_meetings m ON m.id = x.meeting_id JOIN courses c ON c.id = m.course_id WHERE c.term_id = ?', [t.id]),
+    };
+  }
+  const coursesOf = (termId) => S.all('SELECT * FROM courses WHERE term_id = ? ORDER BY code, title', [termId]);
+  // Class sessions in [a, b] as displayed occurrences (locked, source 'class').
+  function sessionsInRange(a, b) {
+    const out = [];
+    for (const t of termsInRange(a, b)) {
+      const ctx = termCtx(t);
+      if (!ctx.meetings.length) continue;
+      const courses = new Map(coursesOf(t.id).map((c) => [c.id, c]));
+      for (const x of TB.academic.sessions(t, ctx, a, b)) {
+        const c = courses.get(x.course_id);
+        out.push({ key: 's' + x.key, id: null, virtual: true, source: 'class', session: x, term_id: t.id,
+          date: x.date, start_min: x.start_min, end_min: x.end_min, title: (c.code ? c.code + ' ' : '') + c.title,
+          category_id: c.category_id, notes: x.note || '', status: x.status, locked: 1, rule_id: null, task_id: null, deadline_id: null, room: x.room, type: x.type });
+      }
+    }
+    return out;
+  }
+  const overridesBetween = (a, b) => S.all('SELECT * FROM day_overrides WHERE date BETWEEN ? AND ? ORDER BY date', [a, b]);
+  const periodsBetween = (a, b) => S.all('SELECT * FROM term_periods WHERE start_date <= ? AND end_date >= ? ORDER BY start_date', [b, a]);
+  // One session's change (status, note, move, room) or cancel, as its exception row; a cancelled make-up is deleted.
+  function sessionChange(x, patch, label) {
+    return group({ kind: 'edit', label }, () => {
+      const cur = x.exception_id ? rowOf('meeting_exceptions', x.exception_id) : null;
+      if (cur && cur.kind === 'extra' && patch.kind === 'cancel') return deleteRow('meeting_exceptions', cur.id);
+      if (cur) return updateRow('meeting_exceptions', cur.id, patch);
+      return insertRow('meeting_exceptions', Object.assign({ meeting_id: x.meeting_id, orig_date: x.orig_date, kind: 'edit', note: '' }, patch));
+    });
+  }
+  // "University closed" for [a, b] (8.3): closure overrides, one group; days already closed are left alone.
+  function closeDays(a, b, title) {
+    const have = new Set(overridesBetween(a, b).filter((o) => o.kind !== 'follows' && o.term_id == null).map((o) => o.date));
+    return group({ kind: 'create', label: 'University closed ' + (a === b ? TB.dates.label(a) : TB.dates.label(a) + '–' + TB.dates.label(b)) }, () => {
+      for (let d = a; d <= b; d = TB.dates.addDays(d, 1))
+        if (!have.has(d)) insertRow('day_overrides', { date: d, kind: 'closure', follows_weekday: null, term_id: null, title: String(title || '').trim() || 'University closed', source: 'manual' });
+    });
+  }
+  function followsDay(date, weekday, title) {
+    return group({ kind: 'create', label: TB.dates.label(date) + ' follows ' + TB.dates.DOW_LONG[weekday] }, () => {
+      for (const o of overridesBetween(date, date)) if (o.kind === 'follows') deleteRow('day_overrides', o.id);
+      insertRow('day_overrides', { date, kind: 'follows', follows_weekday: weekday, term_id: null, title: title || TB.dates.DOW_LONG[weekday] + ' timetable', source: 'manual' });
+    });
+  }
+  function deleteOverride(id) {
+    const o = rowOf('day_overrides', id);
+    group({ kind: 'delete', label: 'Removed ' + q(o.title || o.kind) + ' on ' + TB.dates.label(o.date) }, () => deleteRow('day_overrides', id));
+  }
+
+  // The wizard's result (8.6) in one 'generate' group: year (new or p.year.id), term, periods (optionally with a
+  // deadline at their end), day overrides, courses with meetings and assessments. → term id
+  const PERIOD_NAME = { registration: 'Registration', add_drop: 'Add/drop', withdrawal: 'Withdrawal', midterms: 'Midterms', reading: 'Reading days', finals: 'Finals', grading: 'Grading', break: 'Break', other: 'Period' };
+  function createSemester(p) {
+    return group({ kind: 'generate', label: 'Created ' + q(p.term.name) }, () => {
+      const ts = now();
+      const yearId = p.year.id || insertRow('academic_years', { label: p.year.label, start_date: p.year.start_date, end_date: p.year.end_date, created_at: ts });
+      const t = Object.assign({ kind: 'semester', rotation_weeks: 2, week1_slot: 1, week_counting: 'calendar', notes: '' }, p.term, { year_id: yearId, created_at: ts, updated_at: ts });
+      t.week_anchor = TB.academic.weekAnchor(t.instr_start, t.wkst);
+      const termId = insertRow('terms', t);
+      for (const per of p.periods || []) {
+        const deadline_id = per.creates_deadline ? createDeadline({ title: (per.title || PERIOD_NAME[per.kind] || per.kind) + ' ends', kind: 'paperwork', due_date: per.end_date, due_min: null, priority: 2 }) : null;
+        insertRow('term_periods', { term_id: termId, kind: per.kind, title: per.title || '', start_date: per.start_date, end_date: per.end_date, suppresses_classes: per.suppresses_classes ? 1 : 0, deadline_id });
+      }
+      for (const o of p.overrides || []) insertRow('day_overrides', { date: o.date, kind: o.kind, follows_weekday: o.kind === 'follows' ? o.follows_weekday : null, term_id: o.term_wide ? termId : null, title: o.title || '', source: o.source || 'manual' });
+      for (const c of p.courses || []) {
+        const cid = insertRow('courses', { term_id: termId, code: c.code || '', title: c.title, instructor: c.instructor || '', credits: c.credits == null ? 3 : c.credits, category_id: c.category_id || null, notes: '', created_at: ts, updated_at: ts });
+        for (const m of c.meetings || []) insertRow('class_meetings', { course_id: cid, type: m.type || 'lecture', weekday: m.weekday, start_min: m.start_min, end_min: m.end_min, room: m.room || '', instructor: m.instructor || '', rotation_slot: m.rotation_slot || null, valid_from: m.valid_from || null, valid_to: m.valid_to || null });
+        for (const x of c.assessments || []) saveAssessment(Object.assign({}, x, { course_id: cid }));
+      }
+      return termId;
+    });
+  }
+  // Assessments become deadlines (8.3): saving one with a date upserts its deadline; an exam with a time and a
+  // duration also gets a locked one-off block in the course category. a.date / a.due_min / a.tz are not columns.
+  const ASSESS_DL = { quiz: 'exam', midterm: 'exam', final: 'exam', assignment: 'homework', project: 'project', presentation: 'project', other: 'homework' };
+  function saveAssessment(a) {
+    return group({ kind: a.id ? 'edit' : 'create', label: (a.id ? 'Edited ' : 'Added ') + q(a.title) }, () => {
+      const c = S.get('SELECT * FROM courses WHERE id = ?', [a.course_id]);
+      const cur = a.id ? S.get('SELECT * FROM assessments WHERE id = ?', [a.id]) : null;
+      const row = { course_id: a.course_id, kind: a.kind, title: String(a.title || '').trim(), weight_pct: a.weight_pct || 0, max_score: a.max_score || 20,
+        score: a.score == null ? null : a.score, duration_min: a.duration_min || null, room: a.room || '', notes: a.notes || '',
+        deadline_id: cur ? cur.deadline_id : null, block_id: cur ? cur.block_id : null };
+      if (!row.title) throw new Error('Title is required.');
+      const title = (c.code ? c.code + ' ' : '') + row.title;
+      if (a.date) {
+        const dl = { title, kind: ASSESS_DL[a.kind], due_date: a.date, due_min: a.due_min == null ? null : a.due_min, course_id: c.id, category_id: c.category_id, location: row.room };
+        if (a.tz) dl.tz = a.tz;
+        if (row.deadline_id && getDeadline(row.deadline_id)) updateDeadline(row.deadline_id, dl); else row.deadline_id = createDeadline(dl);
+        const exam = ASSESS_DL[a.kind] === 'exam' && a.due_min != null && row.duration_min;
+        const blk = exam ? { date: a.date, start_min: a.due_min, end_min: Math.min(1440, a.due_min + row.duration_min), title, category_id: c.category_id, locked: 1, deadline_id: row.deadline_id, notes: row.room } : null;
+        if (blk && row.block_id && getBlock(row.block_id)) updateRow('blocks', row.block_id, Object.assign(blk, { updated_at: now() }));
+        else if (blk) row.block_id = insertRow('blocks', Object.assign({ status: 'planned', created_at: now(), updated_at: now() }, blk));
+        else if (row.block_id && getBlock(row.block_id)) { deleteRow('blocks', row.block_id); row.block_id = null; }
+      }
+      if (cur) { updateRow('assessments', cur.id, row); return cur.id; }
+      return insertRow('assessments', row);
+    });
+  }
+  // Deleting asks whether to remove the deadline and exam block too (withLinked).
+  function deleteAssessment(id, withLinked) {
+    const a = S.get('SELECT * FROM assessments WHERE id = ?', [id]);
+    group({ kind: 'delete', label: 'Deleted ' + q(a.title) }, () => {
+      deleteRow('assessments', id);
+      if (withLinked && a.block_id && getBlock(a.block_id)) deleteRow('blocks', a.block_id);
+      if (withLinked && a.deadline_id && getDeadline(a.deadline_id)) deleteDeadline(a.deadline_id);
+    });
+  }
+
   // ---------- Deadlines (PROMPTv3 7) ----------
   const DL = () => TB.deadlines;
   // Recurring deadlines (7.7): a template row (rule_id set) is never listed; its instances are virtual objects with
@@ -643,6 +761,7 @@
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
     getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, materialize, isVirtual,
-    extendDeadline, extensionsOf, childrenOf, ruleOfDeadline, instancesOf, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
+    extendDeadline, extensionsOf, childrenOf, ruleOfDeadline, instancesOf,
+    termsInRange, termsAll, termCtx, coursesOf, sessionsInRange, overridesBetween, periodsBetween, sessionChange, closeDays, followsDay, deleteOverride, createSemester, saveAssessment, deleteAssessment, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
   };
 })();

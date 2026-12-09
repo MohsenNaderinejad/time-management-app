@@ -90,7 +90,7 @@
     if (t.rotation_weeks === 1) return { week: w, text: 'Week ' + w };
     const s = slot(t, d, ctx);
     const name = t.rotation_weeks === 2 ? (s === 1 ? 'odd (فرد)' : 'even (زوج)') : 'slot ' + s + ' of ' + t.rotation_weeks;
-    return { week: w, slot: s, text: 'Week ' + w + ' · ' + name };
+    return { week: w, slot: s, text: 'Week ' + w + ' · ' + name, short: t.rotation_weeks === 2 ? (s === 1 ? 'odd' : 'even') : s + '/' + t.rotation_weeks };
   }
 
   TB.academic = { weekIndex, slot, noClasses, effWeekday, generates, sessions, orphans, weekAnchor, weekLabel };

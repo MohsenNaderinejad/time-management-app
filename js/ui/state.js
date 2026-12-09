@@ -71,7 +71,7 @@
       const blocks = TB.repo.blocksInRange(a, b).map(TB.recurrence.fromBlock);
       const rules = TB.repo.rulesInRange(a, b);
       const virtual = TB.recurrence.expand(rules, TB.repo.overridesInRange(a, b), a, b, TB.repo.ruleCtx(rules.map((r) => r.id)));
-      return blocks.concat(virtual);
+      return blocks.concat(virtual, TB.repo.sessionsInRange(a, b));
     },
   };
 

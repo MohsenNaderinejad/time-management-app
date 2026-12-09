@@ -11,6 +11,7 @@
 
   // Tap on a block: what you'd get from hover (overlaps), double-click (edit) and the shortcuts.
   function actions(occ) {
+    if (occ.source === 'class') return TB.semesterUI.session(occ);
     const c = st.cat(occ.category_id);
     const overlaps = [...st.lastOccs.values()].filter((o) => o.key !== occ.key && o.date === occ.date && o.status !== 'cancelled' && o.start_min < occ.end_min && occ.start_min < o.end_min).map((o) => o.title);
     const item = (label, ic, run, cls) => h('button', { type: 'button', class: 'menu-item' + (cls ? ' ' + cls : ''), onclick: run }, icon(ic, 20), label);

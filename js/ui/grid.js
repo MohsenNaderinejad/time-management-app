@@ -17,7 +17,7 @@
   function blockLabel(o) {
     const c = st.cat(o.category_id);
     return o.title + ', ' + D.fmtMin(o.start_min) + ' to ' + D.fmtMin(o.end_min) + (c ? ', ' + c.name : '') +
-      (o.status !== 'planned' ? ', ' + o.status : '') + (o.rule_id ? ', repeats' : '');
+      (o.status !== 'planned' ? ', ' + o.status : '') + (o.rule_id ? ', repeats' : '') + (o.source === 'class' ? ', class' + (o.room ? ' in ' + o.room : '') : '');
   }
 
   function blockEl(o, lay, g) {
@@ -28,7 +28,7 @@
     const tip = o.title + '\n' + D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + (c ? ' · ' + c.name : '') +
       (o.notes ? '\n' + o.notes : '') + (overlap ? '\nOverlaps with: ' + lay.overlapsWith.join(', ') : '');
     return h('div', {
-      class: 'block' + (height < 36 ? ' is-short' : '') + (overlap ? ' is-overlap' : '') + (st.selected === o.key ? ' is-selected' : ''),
+      class: 'block' + (height < 36 ? ' is-short' : '') + (overlap ? ' is-overlap' : '') + (st.selected === o.key ? ' is-selected' : '') + (o.source === 'class' ? ' is-class' : ''),
       'data-key': o.key,
       'data-status': o.status,
       tabindex: '0',
@@ -47,8 +47,9 @@
     h('div', { class: 'block-title' },
       o.status === 'done' ? icon('check', 13) : null,
       o.rule_id ? icon('repeat', 13) : null,
+      o.source === 'class' && o.type !== 'lecture' ? h('span', { class: 'class-type' }, TB.semesterUI.TYPE[o.type]) : null,
       h('span', null, o.title)),
-    h('div', { class: 'block-time' }, D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min)),
+    h('div', { class: 'block-time' }, D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + (o.room ? ' · ' + o.room : '')),
     h('div', { class: 'block-handle bottom', 'data-handle': 'bottom' }));
   }
 
@@ -64,6 +65,8 @@
     for (const o of occs) if (byDate.has(o.date)) byDate.get(o.date).push(o);
     const dls = TB.deadlinesUI.placed(dates[0], dates[dates.length - 1]);
     const allDay = dls.filter((p) => p.min == null);
+    const info = TB.semesterUI.dayInfo(dates);
+    const anyBand = dates.some((d) => info.get(d).bands.length);
 
     // Keep scroll and focus across re-renders of the same view.
     const oldScroll = main.querySelector('.cal-scroll');
@@ -86,7 +89,8 @@
         class: 'chip outside-chip', title: arr.map((o) => D.fmtMin(o.start_min) + ' ' + o.title).join('\n'),
       }, arr.length + (arr.length === 1 ? ' block ' : ' blocks ') + where) : null;
 
-      heads.push(h('div', { class: 'cal-dayhead' + (isToday ? ' is-today' : '') },
+      const di = info.get(d);
+      heads.push(h('div', { class: 'cal-dayhead' + (isToday ? ' is-today' : '') + (di.weekend ? ' is-weekend' : '') },
         h('button', {
           type: 'button', 'data-open-day': d,
           'aria-label': D.label(d, { long: true, year: true }) + (st.view === 'week' ? ', open day view' : ''),
@@ -96,9 +100,10 @@
         h('span', { class: 'dom' }, D.dayNum(d)),
         h('bdi', { class: 'alt-date' }, D.alt(d))),
         h('span', { class: 'meta' }, planned ? D.fmtHours(planned) + ' planned' : ' '),
+        info.terms ? h('button', { type: 'button', class: 'btn btn-ghost btn-icon dayhead-more', 'aria-label': 'Day options for ' + D.label(d, { long: true }) + ': university closed, timetable', title: 'University closed, timetable…', onclick: () => TB.semesterUI.dayMenu(d) }, icon('more', 14)) : null,
         outsideChip(before, 'before ' + D.fmtMin(g.dayStart))));
 
-      const col = h('div', { class: 'cal-col' + (isToday ? ' is-today' : ''), 'data-date': d, role: 'group', 'aria-label': D.label(d, { long: true }) });
+      const col = h('div', { class: 'cal-col' + (isToday ? ' is-today' : '') + (di.weekend ? ' is-weekend' : '') + (di.noClass ? ' is-noclass' : ''), 'data-date': d, role: 'group', 'aria-label': D.label(d, { long: true }) });
       for (const o of visible) col.append(blockEl(o, lay.get(o.key), g));
       for (const p of dls) if (p.date === d && p.min != null) col.append(TB.deadlinesUI.markerEl(p, g));
       for (const gh of TB.deadlinesUI.ghostEls(d, g)) col.append(gh);
@@ -117,10 +122,12 @@
     },
     // Phone, today: overdue + next deadlines with live countdowns (7.9).
     TB.device.isPhone && st.view === 'day' && dates[0] === today ? TB.deadlinesUI.todayCard() : null,
-    h('div', { class: 'cal-head' }, h('div', { class: 'cal-corner' }), heads),
-    // All-day lane (all-day deadlines now; holidays and term bands later). Only shown when something is in it.
-    allDay.length ? h('div', { class: 'cal-allday', role: 'group', 'aria-label': 'All day' }, h('div', { class: 'cal-corner cal-allday-label' }, 'All day'),
-      dates.map((d) => h('div', { class: 'cal-allday-cell' }, allDay.filter((p) => p.date === d).map(TB.deadlinesUI.chipEl)))) : null,
+    h('div', { class: 'cal-head' }, h('div', { class: 'cal-corner' }, info.badge ? h('span', { class: 'week-badge', id: 'week-badge', title: info.badge.text, role: 'img', 'aria-label': info.badge.text }, h('b', null, 'W' + info.badge.week), info.badge.short ? h('span', null, info.badge.short) : null) : null), heads),
+    // All-day lane: all-day deadlines, term periods, holidays and breaks. Only shown when something is in it.
+    allDay.length || anyBand ? h('div', { class: 'cal-allday', role: 'group', 'aria-label': 'All day' }, h('div', { class: 'cal-corner cal-allday-label' }, 'All day'),
+      dates.map((d) => h('div', { class: 'cal-allday-cell' },
+        info.get(d).bands.map((b) => h('span', { class: 'term-band', 'data-kind': b.kind, title: b.text }, b.text)),
+        allDay.filter((p) => p.date === d).map(TB.deadlinesUI.chipEl)))) : null,
     scroll,
     anyAfter ? h('div', { class: 'cal-foot' }, h('div'), foots) : null);
 
