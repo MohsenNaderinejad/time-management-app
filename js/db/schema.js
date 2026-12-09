@@ -247,6 +247,10 @@ CREATE INDEX idx_tasks_deadline ON tasks(deadline_id);
     reminder_defaults: { exam: [10080, 1440, 120], homework: [2880, 360], contest: [10080, 1440, 360, 60], application: [10080, 1440, 360, 60],
       bill: [4320, 1440], birthday: [10080, 1440], other: [1440] },
     reminder_hour: 9, // all-day reminders ring at this hour, local
+    // Slack and plan backwards (7.5, 7.6). Window null = the visible day hours.
+    plan_window_start: null, plan_window_end: null,
+    hard_buffer_pct: 20, risk_k: 0.5,
+    plan_chunk_min: 30, plan_chunk_max: 120, plan_strategy: 'spread',
   };
 
   const SEED_CATEGORIES = [

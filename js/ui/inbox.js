@@ -87,6 +87,7 @@
     const est = h('input', { class: 'input', id: 'te-est', type: 'number', min: '1', value: t.estimate_min || '' });
     const due = h('input', { class: 'input', id: 'te-due', type: 'date', value: t.due_date || '' });
     const prio = prioritySelect('te-prio', t.priority);
+    const dl = h('select', { class: 'select', id: 'te-deadline' }, TB.deadlinesUI.deadlineOptions(t.deadline_id || null));
     const notes = h('textarea', { class: 'textarea', id: 'te-notes', rows: '5' }, t.notes);
     const err = h('p', { class: 'field-error', role: 'alert' });
     return modal({
@@ -100,6 +101,7 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'te-est' }, 'Estimate (min)'), est),
             h('div', { class: 'field' }, h('label', { for: 'te-due' }, 'Due'), due)),
+          h('div', { class: 'field' }, h('label', { for: 'te-deadline' }, 'Work for deadline'), dl, h('span', { class: 'field-hint' }, 'Its blocks count toward the deadline unless they name another one')),
           h('div', { class: 'field' }, h('label', { for: 'te-notes' }, 'Description'), notes),
           err);
         form.addEventListener('submit', (e) => {
@@ -108,7 +110,7 @@
           if (!title.value.trim()) { err.textContent = 'Title is required.'; return; }
           if (Number.isNaN(e2)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
           try {
-            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value });
+            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: dl.value ? +dl.value : null });
             dlg.close('ok');
           } catch (ex) { err.textContent = ex.message; }
         });

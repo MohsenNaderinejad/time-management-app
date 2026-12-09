@@ -114,6 +114,8 @@
       cat: h('select', { class: 'select', id: 'bd-cat' }, categoryOptions(v.category_id)),
       notes: h('textarea', { class: 'textarea', id: 'bd-notes', rows: '3' }, v.notes),
       repeat: h('select', { class: 'select', id: 'bd-repeat' }),
+      // One-off blocks only: a link set on one occurrence would be lost by a series edit.
+      deadline: rule ? null : h('select', { class: 'select', id: 'bd-deadline' }, TB.deadlinesUI.deadlineOptions(v.deadline_id || null)),
     };
     // Repeat: presets for the start date + Custom… for a new or one-off block; "Change…" for a series.
     let custom = null;   // { rrule, count, until } from the Custom dialog
@@ -157,6 +159,7 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'bd-cat' }, 'Category'), f.cat),
             rule ? null : h('div', { class: 'field' }, h('label', { for: 'bd-repeat' }, 'Repeat'), f.repeat)),
+          f.deadline ? h('div', { class: 'field' }, h('label', { for: 'bd-deadline' }, 'Work for deadline'), f.deadline) : null,
           rule ? h('p', { class: 'field-hint repeat-line' }, icon('repeat', 12), ' ', repeatText, ' ',
             h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-repeat-change', onclick: async () => {
               const r = await TB.repeatDialog.open({ date: occ.rule_date, rrule: (pattern || rule).rrule, count: (pattern || rule).count, until: (pattern || rule).until });
@@ -197,6 +200,7 @@
             category_id: f.cat.value ? +f.cat.value : null, notes: f.notes.value,
           };
           if (isNew && v.task_id) vals.task_id = v.task_id;
+          if (f.deadline && !(f.repeat.value)) vals.deadline_id = f.deadline.value ? +f.deadline.value : null;
           const statusEl = dlg.querySelector('input[name="bd-status"]:checked');
           if (!isNew && statusEl) vals.status = statusEl.value;
           const repeat = rule ? null : repeatValue();

@@ -168,6 +168,27 @@ body = ics['text'] if ics else ''
 T.check('export: the exam with its three alarms', f'UID:dl-{gid}@timebox' in body and body.count('TRIGGER:-PT') >= 3 and 'TRIGGER:-PT180M' in body and 'SUMMARY:Graph exam (deadline)' in body)
 T.check('export: closed deadlines are left out', 'Old form' in body and 'SUMMARY:Extra 0' in body and 'missed' not in body)
 
+# ---- slack, plan backwards, quick-add {…} (7.5, 7.6, 6.10) ----
+J("TB.inbox.show('deadlines')")
+set_val('#quickadd-input', 'Slack HW {' + add(2) + ' 23:59 utc} ~5h #algo')
+J("document.getElementById('quickadd-input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))")
+time.sleep(0.3)
+d = row('Slack HW')
+T.check('quick-add {…}: deadline with effort', d and d['effort_min'] == 300 and d['due_min'] == 1439 and d['tz'] == 'UTC', d)
+T.check('panel shows a slack chip and Plan', J(f"!!document.querySelector('[data-deadline-id=\"{d['id']}\"] .dl-slack-chip') && [...document.querySelectorAll('[data-deadline-id=\"{d['id']}\"] .deadline-actions button')].some(b => b.textContent === 'Plan')"))
+J(f"TB.deadlinesUI.plan(TB.repo.getDeadline({d['id']}))")
+time.sleep(0.4)
+n = J("TB.deadlinesUI.planning ? TB.deadlinesUI.planning.ghosts.length : 0")
+T.check('plan: ghosts proposed, plan bar shown', n > 0 and J("!!document.getElementById('plan-bar')"), n)
+J("document.getElementById('plan-accept').click()")
+time.sleep(0.3)
+linked = J(f"TB.sqlite.get('SELECT COUNT(*) AS n FROM blocks WHERE deadline_id = {d['id']}').n")
+T.check('accept all: one block per ghost, linked', linked == n, linked)
+T.check('accept is one plan group', J("TB.sqlite.get(\"SELECT kind FROM change_groups ORDER BY id DESC LIMIT 1\").kind") == 'plan')
+J("TB.undo.undo()"); time.sleep(0.3)
+T.check('undo removes the planned blocks', J(f"TB.sqlite.get('SELECT COUNT(*) AS n FROM blocks WHERE deadline_id = {d['id']}').n") == 0)
+T.check('no console errors after planning', not c.console_errors(), c.console_errors())
+
 # ---- keys: i goes back to the inbox, u twice hides ----
 key('i'); T.check('i: Inbox tab', J("document.getElementById('tab-inbox').getAttribute('aria-pressed')") == 'true')
 key('u'); key('u'); T.check('u again hides the sidebar', J("document.getElementById('app').dataset.sidebar") == 'closed')

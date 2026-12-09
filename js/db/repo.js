@@ -149,6 +149,15 @@
     if (!Array.isArray(days) || !days.length || days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) out.work_days = D0.work_days;
     if (TB.tz && !TB.tz.isValidZone(out.default_deadline_tz)) out.default_deadline_tz = D0.default_deadline_tz;
     if (!Number.isInteger(out.reminder_hour) || out.reminder_hour < 0 || out.reminder_hour > 23) out.reminder_hour = D0.reminder_hour;
+    const isMin = (v) => Number.isInteger(v) && v >= 0 && v <= 1440;
+    for (const k of ['plan_window_start', 'plan_window_end']) if (out[k] != null && !isMin(out[k])) out[k] = null;
+    const ps = out.plan_window_start != null ? out.plan_window_start : out.day_start_hour * 60, pe = out.plan_window_end != null ? out.plan_window_end : out.day_end_hour * 60;
+    if (ps >= pe) { out.plan_window_start = null; out.plan_window_end = null; }
+    if (!(typeof out.hard_buffer_pct === 'number' && out.hard_buffer_pct >= 0 && out.hard_buffer_pct <= 100)) out.hard_buffer_pct = D0.hard_buffer_pct;
+    if (!(typeof out.risk_k === 'number' && out.risk_k >= 0 && out.risk_k <= 2)) out.risk_k = D0.risk_k;
+    const slotOk = (v) => Number.isInteger(v) && v > 0 && v % (out.slot_min || 15) === 0;
+    if (!slotOk(out.plan_chunk_min) || !slotOk(out.plan_chunk_max) || out.plan_chunk_min > out.plan_chunk_max) { out.plan_chunk_min = D0.plan_chunk_min; out.plan_chunk_max = D0.plan_chunk_max; }
+    if (!['spread', 'asap'].includes(out.plan_strategy)) out.plan_strategy = D0.plan_strategy;
     const rd = out.reminder_defaults;
     if (!rd || typeof rd !== 'object' || Array.isArray(rd) || Object.values(rd).some((l) => !Array.isArray(l) || l.some((o) => !(Number.isInteger(o) && o > 0)))) out.reminder_defaults = D0.reminder_defaults;
     return out;
@@ -295,7 +304,7 @@
     });
   }
 
-  const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id'];
+  const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id', 'deadline_id'];
   const SERIES_FIELDS = ['title', 'category_id', 'notes', 'start_min', 'end_min'];
   const PATTERN_FIELDS = ['rrule', 'count', 'until'];
   const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };
@@ -459,6 +468,22 @@
       updateRow('deadlines', id, Object.assign(deadlineRow(Object.assign({}, d, patch)), extra, { updated_at: now() }));
     });
   }
+  // Task → deadline links, for linked work W(D) (an occurrence without its own link inherits its task's).
+  const taskDeadlineMap = () => new Map(S.all('SELECT id, deadline_id FROM tasks WHERE deadline_id IS NOT NULL').map((t) => [t.id, t.deadline_id]));
+  // done(D): minutes of done blocks in W(D), any date.
+  const deadlineDoneMin = (id) => S.get(`SELECT COALESCE(SUM(end_min - start_min), 0) AS n FROM blocks WHERE status = 'done'
+    AND (deadline_id = ? OR (deadline_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE deadline_id = ?)))`, [id, id]).n;
+  // Blocks in W(D) (own link, or inherited from the task), newest first.
+  const blocksForDeadline = (id) => S.all(`SELECT * FROM blocks WHERE status <> 'cancelled'
+    AND (deadline_id = ? OR (deadline_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE deadline_id = ?))) ORDER BY date DESC, start_min DESC`, [id, id]);
+  // Accepted plan-backwards proposals: planned blocks linked to the deadline, one 'plan' group (one Undo).
+  function planBlocks(d, blocks) {
+    return group({ kind: 'plan', label: 'Planned ' + blocks.length + (blocks.length === 1 ? ' block for ' : ' blocks for ') + q(d.title) }, () => {
+      const ts = now();
+      return blocks.map((b) => insertRow('blocks', { date: b.date, start_min: b.start_min, end_min: b.end_min, title: d.title, notes: '', status: 'planned',
+        category_id: d.category_id || null, deadline_id: d.id, created_at: ts, updated_at: ts }));
+    });
+  }
   function deleteDeadline(id) {
     const d = getDeadline(id);
     group({ kind: 'delete', label: 'Deleted deadline ' + q(d.title) }, () => {
@@ -485,6 +510,6 @@
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
-    getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs,
+    getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, taskDeadlineMap, deadlineDoneMin, planBlocks, blocksForDeadline,
   };
 })();

@@ -378,6 +378,111 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(DLN.group(dl({ status: 'done' }), now, 'UTC', '2027-01-24'), 'closed');
   });
 
+  test('quick-add: {…} deadline token', () => {
+    const r = P('HW3 {sun 23:59} ~4h #algo', { deadlineTz: 'Asia/Tehran' });
+    eq([r.ok, r.kind, r.title, r.effort_min, r.deadline.due_min, r.deadline.tz, D.dow(r.deadline.due_date)], [true, 'deadline', 'HW3', 240, 1439, 'Asia/Tehran', 0]);
+    const b = P('Write paper 9-11 {2027-05-15 23:59 aoe}');
+    eq([b.kind, b.start_min, b.deadline], ['block', 540, { due_date: '2027-05-15', due_min: 1439, tz: 'Etc/GMT+12' }]);
+    eq(P('Rent {2027-01-01}', { deadlineTz: 'UTC' }).deadline, { due_date: '2027-01-01', due_min: null, tz: 'UTC' });
+    eq(P('X {Europe/Paris fri 9am}').deadline.tz, 'Europe/Paris');
+    ok(!P('X {sun 23:59').ok, 'unclosed');
+    ok(!P('X {sun} {mon}').ok, 'two deadlines');
+    ok(!P('X {banana}').ok, 'unknown word');
+    ok(!P('X {}').ok, 'empty');
+    ok(!P('X 9-10 *daily {sun}').ok, 'repeating block with a deadline');
+  });
+
+  // ---------- slack and plan backwards (7.5, 7.6) ----------
+  const day = (date, lo, hi, busy, linked) => ({ date, lo, hi, busy: busy || [], linked: linked || [] });
+  test('slack: states, C = F + P, unplanned U and latest start', () => {
+    // two days 09-17 (480 min each); day 1 has a 2 h linked block and a 1 h unrelated one
+    const days = [day('2027-01-04', 540, 1020, [[600, 720], [780, 840]], [[600, 720]]), day('2027-01-05', 540, 1020)];
+    const r = DLN.slack(600, 60, days, 0.5);
+    eq([r.R, r.P, r.F, r.C, r.S, r.U, r.state], [540, 120, 780, 900, 360, 420, 'on_track']);
+    eq(r.startBy, { date: '2027-01-04', min: 960 }); // 480 on day 2, then the last 60 free minutes of day 1
+    eq(DLN.slack(1500, 0, days, 0.5).state, 'cant');
+    eq(DLN.slack(500, 0, days, 0.5).state, 'on_track');  // S 400 ≥ 0.5 · 500
+    eq(DLN.slack(700, 0, days, 0.5).state, 'at_risk');   // S 200 < 0.5 · 700
+    eq(DLN.slack(1000, 0, days, 0.5).state, 'cant');     // C 900 < R
+    eq(DLN.slack(900, 900, days, 0.5).state, 'covered');
+    eq(DLN.slack(null, 0, days, 0.5).state, 'no_estimate');
+    eq(DLN.slack(2000, 0, days, 0.5).startBy, 'late');
+    eq(DLN.slack(900, 0, [day('2027-01-04', 540, 1020, [], [])], 0.5).S, 480 - 900);
+  });
+  test('slack: R > 0 and S = 0 is at risk (k > 0)', () => {
+    const r = DLN.slack(480, 0, [day('2027-01-04', 540, 1020)], 0.5);
+    eq([r.S, r.state], [0, 'at_risk']);
+  });
+  test('slack invariants (random): F ≥ 0, more E never raises S, an unlinked block never raises S, linking adds its clipped length to C', () => {
+    let seed = 11;
+    const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+    for (let i = 0; i < 300; i++) {
+      const n = 1 + rnd(5), days = [];
+      for (let k = 0; k < n; k++) {
+        const lo = 360 + rnd(240), hi = lo + 60 + rnd(600);
+        const busy = []; for (let m = rnd(4); m > 0; m--) { const s0 = rnd(1440); busy.push([s0, s0 + 15 + rnd(180)]); }
+        days.push(day('2027-01-0' + (k + 1), lo, hi, busy, busy.filter(() => rnd(2))));
+      }
+      const E = 60 + rnd(2000), done = rnd(300);
+      const a = DLN.slack(E, done, days, 0.5);
+      ok(a.F >= 0 && a.P >= 0 && a.U >= 0, 'non-negative');
+      ok(DLN.slack(E + 1 + rnd(500), done, days, 0.5).S <= a.S, 'more E never raises S');
+      const x = rnd(n), s0 = rnd(1400), b = [s0, s0 + 15 + rnd(120)];
+      const plus = days.map((d, k) => (k === x ? Object.assign({}, d, { busy: d.busy.concat([b]) }) : d));
+      ok(DLN.slack(E, done, plus, 0.5).S <= a.S, 'unlinked block never raises S');
+      // a new block on free time, linked: C grows by exactly its clipped length
+      const free = DLN.freeOf(days[x].lo, days[x].hi, days[x].busy);
+      if (free.length) {
+        const [fs, fe] = free[0];
+        const lk = days.map((d, k) => (k === x ? Object.assign({}, d, { busy: d.busy.concat([[fs, fe]]), linked: d.linked.concat([[fs, fe]]) }) : d));
+        eq(DLN.slack(E, done, lk, 0.5).C, a.C, 'free time turned into linked time keeps C');
+        const out = days.map((d, k) => (k === x ? Object.assign({}, d, { linked: d.linked.concat([[d.hi, d.hi + 60]]) }) : d));
+        eq(DLN.slack(E, done, out, 0.5).C, a.C, 'outside the window adds nothing');
+      }
+    }
+  });
+  test('plan backwards: chunks within free time, snapped, no overlap, Σ ≤ U, spread one per day first, shortfall', () => {
+    const days = [day('2027-01-04', 540, 1020, [[600, 720]]), day('2027-01-05', 540, 1020, [[540, 960]]), day('2027-01-06', 540, 1020)];
+    const o = { chunkMin: 30, chunkMax: 120, slot: 15, strategy: 'spread' };
+    const p = DLN.planChunks(days, 300, o);
+    // pass 1: 2 h on day 1 (first gap that fits) and day 3 (day 2 has only 1 h free); pass 2: the last hour first-fit on day 1
+    eq(p.blocks, [{ date: '2027-01-04', start_min: 540, end_min: 600 }, { date: '2027-01-04', start_min: 720, end_min: 840 }, { date: '2027-01-06', start_min: 540, end_min: 660 }]);
+    eq(p.short, 0);
+    const a = DLN.planChunks(days, 300, Object.assign({}, o, { strategy: 'asap' }));
+    eq(a.blocks.slice(0, 2), [{ date: '2027-01-04', start_min: 540, end_min: 600 }, { date: '2027-01-04', start_min: 720, end_min: 840 }]);
+    const big = DLN.planChunks(days, 5000, o);
+    ok(big.short > 0 && big.blocks.every((b) => b.end_min - b.start_min <= 120));
+    let seed = 3;
+    const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+    for (let i = 0; i < 200; i++) {
+      const ds = [0, 1, 2].map((k) => { const busy = []; for (let m = rnd(4); m > 0; m--) { const s0 = 480 + rnd(600); busy.push([s0, s0 + 15 * (1 + rnd(8))]); } return day('2027-02-0' + (k + 1), 480, 1080, busy); });
+      const U = rnd(1500);
+      const r = DLN.planChunks(ds, U, o);
+      ok(r.blocks.reduce((n, b) => n + b.end_min - b.start_min, 0) <= U, 'Σ ≤ U');
+      for (const b of r.blocks) {
+        const d = ds.find((x) => x.date === b.date);
+        ok(b.start_min % 15 === 0 && b.end_min % 15 === 0 && b.start_min >= 480 && b.end_min <= 1080, 'snapped, inside the window');
+        ok(!d.busy.some(([s0, e0]) => s0 < b.end_min && b.start_min < e0), 'no overlap with occurrences');
+        ok(!r.blocks.some((c) => c !== b && c.date === b.date && c.start_min < b.end_min && b.start_min < c.end_min), 'no overlap with each other');
+      }
+    }
+  });
+  test('slack: shown tier is the more severe of time and slack', () => {
+    eq([DLN.shownTier('later', { state: 'at_risk' }), DLN.shownTier('later', { state: 'cant' }), DLN.shownTier('critical', { state: 'at_risk' }), DLN.shownTier('closed', { state: 'cant' })],
+      ['soon', 'critical', 'critical', 'closed']);
+  });
+  test('slack: window = [max(now, start_by), T − buffer), hard default buffer = 20 % of effort', () => {
+    const set = { hard_buffer_pct: 20 };
+    const d = { due_date: '2027-01-10', due_min: 600, tz: 'UTC', hardness: 'hard', effort_min: 300, buffer_min: 0 };
+    eq(DLN.bufferMin(d, set), 60);
+    eq(DLN.bufferMin(Object.assign({}, d, { hardness: 'soft' }), set), 0);
+    eq(DLN.planWindow(d, Date.UTC(2027, 0, 8, 12), 'UTC', set), { from: { date: '2027-01-08', min: 720 }, to: { date: '2027-01-10', min: 540 } });
+    eq(DLN.planWindow(Object.assign({}, d, { start_by: '2027-01-09' }), Date.UTC(2027, 0, 8, 12), 'UTC', set).from, { date: '2027-01-09', min: 0 });
+    eq(DLN.planWindow(d, Date.UTC(2027, 0, 10, 9, 30), 'UTC', set), null);
+    eq(DLN.windowDays({ from: { date: '2027-01-08', min: 720 }, to: { date: '2027-01-10', min: 540 } }, 480, 1080),
+      [{ date: '2027-01-08', lo: 720, hi: 1080 }, { date: '2027-01-09', lo: 480, hi: 1080 }, { date: '2027-01-10', lo: 480, hi: 540 }]);
+  });
+
   // ---------- ics export ----------
   const ICS = TB.ics;
   const icsOf = (items, o) => ICS.exportDeadlines(items, Object.assign({ now: Date.UTC(2026, 11, 6, 10), zone: 'Asia/Tehran', vtodo: false, reminderHour: 9 }, o));

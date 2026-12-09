@@ -5,7 +5,8 @@
 //   cat    #os  (exact slug, else unique prefix of slug or name)
 //   dur    ~90m ~1.5h ~1h30m
 //   repeat *daily *weekdays *weekly, or an "every …" phrase (nlrepeat.js): every 2 weeks on mon, wed · every workday
-// ctx: { today, anchor, categories (active only), defaultBlockMin, slotMin, weekStart, workDays }
+//   deadline {sun 23:59} {2027-05-15 23:59 aoe} {fri}: with a time → a block linked to it, without → the deadline alone
+// ctx: { today, anchor, categories (active only), defaultBlockMin, slotMin, weekStart, workDays, deadlineTz }
 (function () {
   'use strict';
   const D = TB.dates;
@@ -86,9 +87,35 @@
 
   function snap(m, slot) { return Math.round(m / slot) * slot; }
 
+  const ZONES = { aoe: 'Etc/GMT+12', utc: 'UTC', tehran: 'Asia/Tehran', irst: 'Asia/Tehran' };
+  // Inside {…}: [date] [time] [zone], any order; no date = today, no time = all day, no zone = ctx.deadlineTz.
+  function parseDeadline(body, ctx) {
+    let date = null, min = null, tz = null;
+    for (const w of body.trim().split(/\s+/).filter(Boolean)) {
+      const lw = w.toLowerCase();
+      const t = lex(w);
+      if (t && !t.bare && toMin(t) != null && toMin(t) < 1440 && min == null) min = toMin(t);
+      else if (date == null && parseDate(w, ctx.today)) date = parseDate(w, ctx.today);
+      else if (tz == null && (ZONES[lw] || (w.includes('/') && TB.tz.isValidZone(w)))) tz = ZONES[lw] || w;
+      else throw new Error('Unknown "' + w + '" in {' + body.trim() + '} (try {sun 23:59} or {2027-05-15 23:59 aoe})');
+    }
+    if (date == null && min == null) throw new Error('A deadline needs a date or a time: {fri 23:59}');
+    return { due_date: date || ctx.today, due_min: min, tz: tz || ctx.deadlineTz || 'Asia/Tehran' };
+  }
+
   function parse(input, ctx) {
     const fail = (error) => ({ ok: false, error });
-    const raw = String(input || '').trim().split(/\s+/).filter(Boolean);
+    let text0 = String(input || '');
+    // {…} holds spaces, so it is cut out before splitting into tokens.
+    let deadline = null;
+    const braces = text0.match(/\{[^{}]*\}/g) || [];
+    if (braces.length > 1) return fail('Only one deadline {…} allowed');
+    if (/[{}]/.test(text0.replace(braces[0] || '', ''))) return fail('Close the deadline with } (e.g. {sun 23:59})');
+    if (braces.length) {
+      try { deadline = parseDeadline(braces[0].slice(1, -1), ctx); } catch (e) { return fail(e.message); }
+      text0 = text0.replace(braces[0], ' ');
+    }
+    const raw = text0.trim().split(/\s+/).filter(Boolean);
 
     // Merge spaced ranges: "9 to 11", "14:00 - 15:30"
     const toks = [];
@@ -154,8 +181,10 @@
     const warnings = [];
     const base = { ok: true, title: text, category_id: cat ? cat.id : null, category: cat, warnings };
 
+    if (deadline) base.deadline = deadline;
     if (range == null && time == null) {
       if (repeat || every != null) return fail('A repeat needs a time (e.g. 9-11)');
+      if (deadline) return Object.assign(base, { kind: 'deadline', effort_min: dur });
       return Object.assign(base, { kind: 'task', estimate_min: dur, due_date: date });
     }
 
@@ -182,6 +211,7 @@
     }
     Object.assign(base, { date: day, start_min: start, end_min: end });
     if (!repeat && every == null) return Object.assign(base, { kind: 'block' });
+    if (deadline) return fail('A repeating block cannot carry a deadline {…}; add the deadline on its own');
     let rrule, mode = 'schedule';
     if (every != null) ({ rrule, mode } = TB.nlrepeat.parse(toks, every, rctx(day)));
     else {

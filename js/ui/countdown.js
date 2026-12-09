@@ -51,7 +51,8 @@
       if (!d) continue;
       const t = text(el, d, now);
       if (el.textContent !== t) el.textContent = t;
-      if (el.dataset.tier && el.dataset.tier !== DL.tier(d, now)) tierMoved = true;
+      const t0 = el.dataset.timeTier || el.dataset.tier; // a slack-raised tier keeps the time tier aside
+      if (t0 && t0 !== DL.tier(d, now)) tierMoved = true;
       if ((!io || onScreen.has(el)) && needsSeconds(el, d, now)) fast = true;
     }
     for (const el of onScreen) if (!el.isConnected) { onScreen.delete(el); if (io) io.unobserve(el); }

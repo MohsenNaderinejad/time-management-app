@@ -122,6 +122,8 @@
   .month-bar i { width: 7px !important; height: 7px; border-radius: 50%; max-width: none; }
 
   .toasts { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3)); left: var(--space-3); right: var(--space-3); transform: none; }
+  .plan-bar { bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3)); left: var(--space-3); right: var(--space-3); transform: none; max-width: none; }
+  .plan-bar .btn { min-height: 44px; }
 
   /* Stats tiles: two per row */
   .stats-summary { grid-template-columns: repeat(2, 1fr); }

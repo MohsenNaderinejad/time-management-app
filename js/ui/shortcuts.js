@@ -17,6 +17,8 @@
     ['Read PPO paper @tom 9am ~90m #rl', 'block tomorrow 09:00–10:30'],
     ['SOC shift @mon 9-13 #soc *weekly', 'weekly on Mondays'],
     ['Gym every 2 weeks on mon, thu 7-8am', 'every other week, Mon and Thu'],
+    ['HW3 {sun 23:59} ~4h #algo', 'deadline Sunday 23:59, 4 h of work'],
+    ['Write paper 9-11 {2027-05-15 23:59 aoe}', 'a block that works toward a deadline'],
     ['Write lab report ~2h #os', 'inbox task, 2h estimate'],
     ['Read chapter 3 #graph', 'inbox task ("3" is not a time)'],
   ];
@@ -33,7 +35,7 @@
           h('div', { class: 'help-grid' }, HELP.map(([keys, what]) => h('div', null, h('span', null, what), h('span', { class: 'keys' }, keys.map((k) => h('kbd', null, k)))))),
           h('div', { class: 'help-examples' },
             h('h3', null, 'Quick-add'),
-            h('p', { class: 'muted', style: { margin: '4px 0 8px' } }, 'Times 14:00, 9am, 14-16 · dates @today @tom @mon @2026-12-24 @24/12 · #category · ~90m ~1.5h · *daily *weekdays *weekly or every day / weekday / workday / 2 weeks on mon, thu / month. No time makes an inbox task.'),
+            h('p', { class: 'muted', style: { margin: '4px 0 8px' } }, 'Times 14:00, 9am, 14-16 · dates @today @tom @mon @2026-12-24 @24/12 · #category · ~90m ~1.5h · *daily *weekdays *weekly or every day / weekday / workday / 2 weeks on mon, thu / month. {date time zone} adds a deadline (zone: aoe, utc, tehran). No time makes an inbox task.'),
             h('ul', null, EXAMPLES.map(([ex, what]) => h('li', null, h('code', null, ex), ' → ', what))))));
       },
     }).then(() => { helpOpen = false; });

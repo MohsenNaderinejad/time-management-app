@@ -101,6 +101,7 @@
       const col = h('div', { class: 'cal-col' + (isToday ? ' is-today' : ''), 'data-date': d, role: 'group', 'aria-label': D.label(d, { long: true }) });
       for (const o of visible) col.append(blockEl(o, lay.get(o.key), g));
       for (const p of dls) if (p.date === d && p.min != null) col.append(TB.deadlinesUI.markerEl(p, g));
+      for (const gh of TB.deadlinesUI.ghostEls(d, g)) col.append(gh);
       cols.push(col);
       if (after.length) anyAfter = true;
       foots.push(h('div', null, outsideChip(after, 'after ' + D.fmtMin(g.dayEnd))));

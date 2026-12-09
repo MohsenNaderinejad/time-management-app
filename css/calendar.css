@@ -258,3 +258,13 @@
 .dl-month-chip { display: flex; align-items: center; gap: 3px; font-size: var(--fs-11); padding: 0 4px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--tier) 18%, var(--surface)); min-width: 0; }
 .dl-month-chip svg { flex: none; color: var(--tier); }
 .dl-month-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Plan-backwards proposals: dashed, not draggable, accept or dismiss on click */
+.plan-ghost {
+  position: absolute; left: 3px; right: 4px; z-index: 4; overflow: hidden;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left;
+  padding: var(--block-pad); border-radius: var(--block-radius);
+  border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text); font: inherit; font-size: var(--fs-12); line-height: 1.25; cursor: pointer;
+}
+.plan-ghost:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.plan-ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

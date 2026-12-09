@@ -29,6 +29,10 @@
     if (!Array.isArray(s.work_days) || !s.work_days.length || s.work_days.some((x) => !int(x) || x < 0 || x > 6)) return 'Pick at least one work day.';
     if (!TB.tz.isValidZone(s.default_deadline_tz)) return 'Unknown time zone for deadlines.';
     if (!int(s.reminder_hour) || s.reminder_hour < 0 || s.reminder_hour > 23) return 'Reminder hour must be 0–23.';
+    const ps = s.plan_window_start != null ? s.plan_window_start : s.day_start_hour * 60, pe = s.plan_window_end != null ? s.plan_window_end : s.day_end_hour * 60;
+    if (ps >= pe) return 'Planning hours must end after they start.';
+    if (!(s.hard_buffer_pct >= 0 && s.hard_buffer_pct <= 100)) return 'Buffer must be 0–100 %.';
+    if (!int(s.plan_chunk_min) || !int(s.plan_chunk_max) || s.plan_chunk_min % s.slot_min || s.plan_chunk_max % s.slot_min || s.plan_chunk_min > s.plan_chunk_max) return 'Planned chunks must be multiples of the slot, smallest first.';
     return '';
   }
 
@@ -44,6 +48,13 @@
       default_block_min: num('set-default', s.default_block_min, 15, 240, 15),
       pomodoro_work_min: num('set-work', s.pomodoro_work_min, 5, 90),
       pomodoro_break_min: num('set-break', s.pomodoro_break_min, 1, 30),
+      plan_window_start: select('set-pws', s.plan_window_start == null ? '' : s.plan_window_start, [['', 'Same as day start']].concat(range(0, 23).map((x) => [x * 60, D.fmtMin(x * 60)]))),
+      plan_window_end: select('set-pwe', s.plan_window_end == null ? '' : s.plan_window_end, [['', 'Same as day end']].concat(range(1, 24).map((x) => [x * 60, D.fmtMin(x * 60)]))),
+      hard_buffer_pct: num('set-buffer', s.hard_buffer_pct, 0, 100),
+      risk_k: select('set-risk', s.risk_k, [[0, 'Only when it cannot fit'], [0.25, 'Cautious (25 % spare)'], [0.5, 'Normal (50 % spare)'], [1, 'Careful (100 % spare)']]),
+      plan_chunk_min: num('set-chunkmin', s.plan_chunk_min, 15, 240, 15),
+      plan_chunk_max: num('set-chunkmax', s.plan_chunk_max, 15, 480, 15),
+      plan_strategy: select('set-strategy', s.plan_strategy, [['spread', 'Spread over the days'], ['asap', 'As soon as possible']]),
       reminder_hour: select('set-remhour', s.reminder_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
       default_deadline_tz: select('set-dltz', s.default_deadline_tz, [...new Set(['Asia/Tehran', TB.tz.AOE, 'UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, s.default_deadline_tz])]
         .map((z) => [z, z === TB.tz.AOE ? 'AoE (UTC−12)' : TB.tz.label(z)])),
@@ -88,6 +99,13 @@
             field('set-work', 'Focus length (min)', c.pomodoro_work_min),
             field('set-break', 'Break length (min)', c.pomodoro_break_min),
             field('set-dltz', 'Deadline time zone', c.default_deadline_tz, 'New deadlines start in this zone; each one can pick its own'),
+            field('set-pws', 'Plan work from', c.plan_window_start, 'Hours used for deadline slack and plan-backwards'),
+            field('set-pwe', 'Plan work until', c.plan_window_end),
+            field('set-buffer', 'Hard deadline buffer (% of effort)', c.hard_buffer_pct, 'Finish this much early when a hard deadline has no buffer of its own'),
+            field('set-risk', '"At risk" when spare time is below', c.risk_k),
+            field('set-chunkmin', 'Planned chunks from (min)', c.plan_chunk_min),
+            field('set-chunkmax', 'Planned chunks up to (min)', c.plan_chunk_max),
+            field('set-strategy', 'Plan backwards', c.plan_strategy),
             field('set-remhour', 'All-day reminders at', c.reminder_hour, 'Timebox cannot alert you while it is closed: use Deadlines → Export to calendar, and your calendar app rings the reminders'),
             h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-workdays-label' }, 'Work days'),
               h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),
@@ -131,7 +149,8 @@
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const next = {};
-          for (const k in c) next[k] = ['theme', 'calendar', 'default_deadline_tz'].includes(k) ? c[k].value : Number(c[k].value);
+          for (const k in c) next[k] = ['theme', 'calendar', 'default_deadline_tz', 'plan_strategy'].includes(k) ? c[k].value : Number(c[k].value);
+          for (const k of ['plan_window_start', 'plan_window_end']) if (c[k].value === '') next[k] = null;
           next.work_days = workBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => +b.dataset.wd);
           const problem = validate(next);
           if (problem) { err.textContent = problem; return; }

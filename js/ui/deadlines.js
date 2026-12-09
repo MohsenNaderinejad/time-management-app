@@ -32,9 +32,57 @@
     if (TB.device.isPhone && document.getElementById('app').dataset.sidebar === 'open') TB.inbox.toggle();
   }
 
+  // ---------- Slack for the open deadlines (7.5), one occurrence query for all of them ----------
+  const SLACK_LABEL = { on_track: 'On track', at_risk: 'At risk', cant: "Can't make it", covered: 'Covered', no_estimate: 'No estimate' };
+  function planHours() {
+    const s = st.settings;
+    return { lo: s.plan_window_start != null ? s.plan_window_start : s.day_start_hour * 60, hi: s.plan_window_end != null ? s.plan_window_end : s.day_end_hour * 60 };
+  }
+  // → Map id → slack result (+ days, done, E) for open, non-informational deadlines.
+  function slackAll(list, now) {
+    const z = zone(), set = st.settings, { lo, hi } = planHours();
+    const todo = list.filter((d) => d.id != null && DL.isOpen(d) && !d.informational && d.effort_min);
+    const wins = new Map(todo.map((d) => [d, DL.planWindow(d, now, z, set)]));
+    const ws = [...wins.values()].filter(Boolean);
+    const out = new Map();
+    if (!todo.length) return out;
+    const byDate = new Map();
+    if (ws.length) {
+      const a = ws.reduce((m, w) => (w.from.date < m ? w.from.date : m), ws[0].from.date);
+      const b = D.addDays(a, 179) < ws.reduce((m, w) => (w.to.date > m ? w.to.date : m), ws[0].to.date) ? D.addDays(a, 179) : ws.reduce((m, w) => (w.to.date > m ? w.to.date : m), ws[0].to.date);
+      for (const o of st.occurrences(a, b)) { if (!byDate.has(o.date)) byDate.set(o.date, []); byDate.get(o.date).push(o); }
+    }
+    const taskDl = R.taskDeadlineMap();
+    const tdl = (id) => taskDl.get(id);
+    for (const d of todo) {
+      const w = wins.get(d);
+      const days = w ? DL.windowDays(w, lo, hi).map((x) => {
+        const os = (byDate.get(x.date) || []).filter((o) => o.status !== 'cancelled');
+        return Object.assign(x, { busy: os.map((o) => [o.start_min, o.end_min]), linked: os.filter((o) => o.status === 'planned' && DL.inW(o, d.id, tdl)).map((o) => [o.start_min, o.end_min]) });
+      }) : [];
+      const done = R.deadlineDoneMin(d.id);
+      out.set(d.id, Object.assign(DL.slack(d.effort_min, done, days, set.risk_k), { days, done, E: d.effort_min }));
+    }
+    return out;
+  }
+  const startByText = (sb) => (sb === 'late' ? 'Start now: already late' : sb ? 'Start by ' + D.label(sb.date) + ' ' + D.fmtMin(sb.min) : '');
+  function slackLine(sl) {
+    if (!sl || sl.state === 'no_estimate') return null;
+    const pct = Math.round(Math.min(1, sl.done / sl.E) * 100);
+    return h('div', { class: 'dl-slack' },
+      h('span', { class: 'chip dl-slack-chip', 'data-slack': sl.state }, SLACK_LABEL[sl.state]),
+      sl.U ? h('span', null, D.fmtDuration(sl.U) + ' unplanned') : null,
+      sl.state !== 'covered' && sl.startBy ? h('span', null, startByText(sl.startBy)) : null,
+      h('span', { class: 'dl-progress' },
+        h('span', { class: 'dl-effort', 'aria-hidden': 'true' }, h('i', { style: { width: pct + '%' } })),
+        h('span', { class: 'num', 'aria-label': D.fmtDuration(sl.done) + ' of ' + D.fmtDuration(sl.E) + ' done' }, D.fmtDuration(sl.done) + ' / ' + D.fmtDuration(sl.E))));
+  }
+
   // ---------- Panel ----------
-  function rowEl(d, now) {
-    const t = DL.tier(d, now);
+  let sortBy = 'due';   // 'due' | 'slack' | 'priority'
+  let filter = '';      // '' | 'kind:<k>' | 'cat:<id>' | 'hard' | 'soft' | 'unplanned'
+  function rowEl(d, now, sl) {
+    const t = DL.shownTier(DL.tier(d, now), sl);
     const c = st.cat(d.category_id);
     const btn = (label, ic, run, cls) => h('button', { type: 'button', class: 'btn btn-ghost btn-sm' + (ic ? ' btn-icon' : '') + (cls ? ' ' + cls : ''), 'aria-label': label + ': ' + d.title, title: label, onclick: run }, ic ? icon(ic) : label);
     const open = DL.isOpen(d);
@@ -49,37 +97,71 @@
           d.informational ? h('span', null, 'info') : null,
           c ? h('span', null, c.name) : null),
         h('div', { class: 'dl-time-row' },
-          h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-countdown': String(d.id), 'data-countdown-mode': 'chip' }, DL.chip(d, now, zone())),
-          open ? h('span', { class: 'dl-live num', 'data-countdown': String(d.id), 'data-countdown-mode': 'full', 'aria-hidden': 'true' }, '') : null)),
+          h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': String(d.id), 'data-countdown-mode': 'chip' }, DL.chip(d, now, zone())),
+          open ? h('span', { class: 'dl-live num', 'data-countdown': String(d.id), 'data-countdown-mode': 'full', 'aria-hidden': 'true' }, '') : null),
+        open ? slackLine(sl) : null),
       h('div', { class: 'deadline-actions' },
+        open && sl && sl.U ? btn('Plan', null, () => plan(d)) : null,
         t === 'overdue' ? [btn('Submitted late', null, () => setStatus(d, 'submitted')), btn('Mark missed', null, () => setStatus(d, 'missed'))]
           : open ? btn('Mark done', 'check', () => setStatus(d, 'done')) : btn('Reopen', null, () => setStatus(d, 'open')),
         btn('Show on calendar', 'calendar', () => showOnCalendar(d)),
         btn('Edit', 'edit', () => openDialog(d))));
   }
 
+  function filterSelect(all) {
+    const kinds = [...new Set(all.map((d) => d.kind))];
+    const cats = [...new Set(all.map((d) => d.category_id).filter((x) => x != null))].map((id) => st.cat(id)).filter(Boolean);
+    const sel = h('select', { class: 'select select-sm', id: 'dl-filter', 'aria-label': 'Filter deadlines' },
+      h('option', { value: '' }, 'All'),
+      h('optgroup', { label: 'Kind' }, kinds.map((k) => h('option', { value: 'kind:' + k }, KIND_LABEL[k]))),
+      cats.length ? h('optgroup', { label: 'Category' }, cats.map((c) => h('option', { value: 'cat:' + c.id }, c.name))) : null,
+      h('optgroup', { label: 'Type' }, h('option', { value: 'hard' }, 'Hard'), h('option', { value: 'soft' }, 'Soft')),
+      h('optgroup', { label: 'Work' }, h('option', { value: 'unplanned' }, 'No planned work')));
+    sel.value = [...sel.querySelectorAll('option')].some((o) => o.value === filter) ? filter : '';
+    sel.addEventListener('change', () => { filter = sel.value; TB.inbox.render(); });
+    return sel;
+  }
+  function keep(d, sl) {
+    if (!filter) return true;
+    if (filter.startsWith('kind:')) return d.kind === filter.slice(5);
+    if (filter.startsWith('cat:')) return d.category_id === +filter.slice(4);
+    if (filter === 'hard' || filter === 'soft') return d.hardness === filter && !d.informational;
+    return !d.informational && (!sl || sl.P === 0); // no planned work
+  }
+
   function panel() {
     const now = Date.now();
     const z = zone(), today = TZ.wallOf(now, z).date, we = weekEnd(today);
     const all = R.listDeadlines();
+    const slacks = slackAll(all, now);
     const by = new Map([...GROUPS.map(([k]) => [k, []]), ['closed', []]]);
-    for (const d of all) by.get(DL.group(d, now, z, we)).push(d);
+    for (const d of all) if (keep(d, slacks.get(d.id))) by.get(DL.group(d, now, z, we)).push(d);
+    const order = {
+      due: (a, b) => a.due_ts - b.due_ts,
+      slack: (a, b) => ((slacks.get(a.id) || {}).S ?? Infinity) - ((slacks.get(b.id) || {}).S ?? Infinity) || a.due_ts - b.due_ts,
+      priority: (a, b) => a.priority - b.priority || a.due_ts - b.due_ts,
+    }[sortBy];
+    for (const [k, list] of by) if (k !== 'closed') list.sort(order);
     const closed = by.get('closed').sort((a, b) => b.due_ts - a.due_ts);
-    const openCount = all.length - closed.length;
+    const shown = [...by.values()].reduce((n, l) => n + l.length, 0) - closed.length;
     TB.bus.emit('deadlines:rendered');
     const sections = GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) =>
       h('section', { class: 'dl-group', 'aria-label': label },
         h('h3', { class: 'inbox-section-title' + (k === 'overdue' ? ' is-overdue' : '') }, h('span', null, label + ' · ' + by.get(k).length)),
-        h('ul', null, by.get(k).map((d) => rowEl(d, now)))));
+        h('ul', null, by.get(k).map((d) => rowEl(d, now, slacks.get(d.id))))));
+    const sortSel = h('select', { class: 'select select-sm', id: 'dl-sort', 'aria-label': 'Sort deadlines' },
+      [['due', 'By due time'], ['slack', 'Least slack first'], ['priority', 'By priority']].map(([v, l]) => h('option', { value: v, selected: v === sortBy }, l)));
+    sortSel.addEventListener('change', () => { sortBy = sortSel.value; TB.inbox.render(); });
     return [
       h('div', { class: 'dl-toolbar' },
         all.length ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-export', onclick: exportDialog, title: 'Put deadlines and their reminders in your phone or computer calendar' }, icon('download', 14), 'Export to calendar') : null,
         h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'dl-new', onclick: () => openDialog(null) }, icon('plus', 14), 'New deadline')),
-      openCount ? sections : h('p', { class: 'empty' }, 'Nothing due. Add exams, homework, bills and other dates that must not slip.'),
+      all.length ? h('div', { class: 'dl-toolbar dl-sortbar' }, sortSel, filterSelect(all)) : null,
+      shown ? sections : h('p', { class: 'empty' }, filter ? 'Nothing matches this filter.' : 'Nothing due. Try typing "HW3 {sun 23:59} ~4h" in quick-add.'),
       closed.length ? h('div', { class: 'inbox-section-title' },
         h('span', null, 'Closed · ' + closed.length),
         h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-expanded': String(showClosed), onclick: () => { showClosed = !showClosed; TB.inbox.render(); } }, showClosed ? 'Hide' : 'Show')) : null,
-      showClosed && closed.length ? h('ul', null, closed.map((d) => rowEl(d, now))) : null,
+      showClosed && closed.length ? h('ul', null, closed.map((d) => rowEl(d, now, null))) : null,
     ];
   }
   const openCount = () => R.listDeadlines().filter(DL.isOpen).length;
@@ -88,24 +170,116 @@
   function detail(d) {
     d = R.getDeadline(d.id);
     if (!d) return;
-    const now = Date.now(), t = DL.tier(d, now), x = DL.split(DL.instant(d) - now);
+    const now = Date.now(), sl = slackAll([d], now).get(d.id), t = DL.shownTier(DL.tier(d, now), sl), x = DL.split(DL.instant(d) - now);
+    const buf = DL.bufferMin(d, st.settings);
+    const work = R.blocksForDeadline(d.id);
     return modal({
       title: d.title,
       build(dlg) {
         dlg.append(h('div', { class: 'dlg-body stack' },
-          h('p', { class: 'dl-countdown num', 'data-tier': t, 'data-countdown': String(d.id), 'data-countdown-mode': 'full', role: 'timer', 'aria-live': 'off' }, !DL.isOpen(d) ? DL.chip(d, now, zone()) : (x.overdue && !d.informational ? 'Overdue by ' : x.overdue ? 'Passed ' : '') + DL.full(DL.instant(d) - now)),
+          h('p', { class: 'dl-countdown num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': String(d.id), 'data-countdown-mode': 'full', role: 'timer', 'aria-live': 'off' }, !DL.isOpen(d) ? DL.chip(d, now, zone()) : (x.overdue && !d.informational ? 'Overdue by ' : x.overdue ? 'Passed ' : '') + DL.full(DL.instant(d) - now)),
           h('p', null, DL.dueText(d, zone())),
-          h('p', { class: 'field-hint' }, [KIND_LABEL[d.kind], d.informational ? 'informational' : d.hardness, PRIO[d.priority] + ' priority', d.effort_min ? '~' + D.fmtDuration(d.effort_min) : ''].filter(Boolean).join(' · ')),
+          h('p', { class: 'field-hint' }, [KIND_LABEL[d.kind], d.informational ? 'informational' : d.hardness, PRIO[d.priority] + ' priority', d.effort_min ? '~' + D.fmtDuration(d.effort_min) : '',
+            buf ? D.fmtDuration(buf) + ' buffer' : '', d.start_by ? 'start ' + D.label(d.start_by) : ''].filter(Boolean).join(' · ')),
+          DL.isOpen(d) ? slackLine(sl) : null,
+          work.length ? h('div', null, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Linked work · ' + work.length)),
+            h('ul', { class: 'dl-work' }, work.map((b) => h('li', { 'data-status': b.status }, h('span', { class: 'num' }, D.label(b.date) + ' ' + D.fmtMin(b.start_min) + '–' + D.fmtMin(b.end_min)), ' ', b.title, b.status !== 'planned' ? ' · ' + b.status : '')))) : null,
           d.location ? h('p', null, d.location) : null,
           d.url ? h('p', null, h('a', { href: d.url, target: '_blank', rel: 'noopener' }, d.url)) : null,
           d.notes ? h('p', { class: 'dl-notes' }, d.notes) : null),
-        h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+        h('div', { class: 'dlg-foot' },
+          DL.isOpen(d) && sl && sl.U ? h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); plan(d); } }, 'Plan ' + D.fmtDuration(sl.U)) : null,
+          h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); openDialog(d); } }, 'Edit'),
           DL.isOpen(d) ? h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => { dlg.close(''); setStatus(d, 'done'); } }, 'Mark done')
             : h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => dlg.close('') }, 'Close')));
         TB.bus.emit('deadlines:rendered');
       },
     });
+  }
+
+  // ---------- Plan backwards (7.6): ghost blocks, nothing is placed without a tap ----------
+  let planning = null; // { d, ghosts: [{key, date, start_min, end_min}], short }
+  function plan(d) {
+    d = R.getDeadline(d.id);
+    const sl = slackAll([d], Date.now()).get(d.id);
+    if (!sl || !sl.U) { TB.toast.show('Nothing to plan: the work is already planned.'); return; }
+    const s = st.settings;
+    const res = DL.planChunks(sl.days, sl.U, { chunkMin: s.plan_chunk_min, chunkMax: s.plan_chunk_max, slot: s.slot_min, strategy: s.plan_strategy });
+    if (!res.blocks.length) { TB.toast.show({ text: "Can't fit " + D.fmtDuration(sl.U) + ' before the deadline. Free some time or extend the planning hours in Settings.', ms: 8000 }); return; }
+    planning = { d, ghosts: res.blocks.map((b, i) => Object.assign({ key: 'g' + i }, b)), short: res.short };
+    if (TB.device.isPhone && document.getElementById('app').dataset.sidebar === 'open') TB.inbox.toggle();
+    if (!st.dates().includes(planning.ghosts[0].date)) st.setAnchor(planning.ghosts[0].date); else TB.bus.emit('view:changed');
+    drawBar();
+  }
+  function accept(keys) {
+    if (!planning) return;
+    const take = planning.ghosts.filter((g) => keys.includes(g.key));
+    if (!take.length) return;
+    try { R.planBlocks(planning.d, take); } catch (e) { TB.app.fail(e); return; }
+    planning.ghosts = planning.ghosts.filter((g) => !keys.includes(g.key));
+    TB.undo.offer('Planned ' + take.length + (take.length === 1 ? ' block' : ' blocks') + ' for "' + planning.d.title + '"');
+    if (!planning.ghosts.length) dismiss(); else drawBar();
+  }
+  function dismiss(keys) {
+    if (!planning) return;
+    planning.ghosts = keys ? planning.ghosts.filter((g) => !keys.includes(g.key)) : [];
+    if (!planning.ghosts.length) planning = null;
+    drawBar();
+    TB.bus.emit('view:changed');
+  }
+  function drawBar() {
+    let bar = document.getElementById('plan-bar');
+    if (!planning) { if (bar) bar.remove(); return; }
+    const total = planning.ghosts.reduce((n, g) => n + g.end_min - g.start_min, 0);
+    const content = [
+      h('div', { class: 'plan-bar-text' }, h('strong', null, 'Plan for ' + planning.d.title), ' · ' + planning.ghosts.length + (planning.ghosts.length === 1 ? ' block · ' : ' blocks · ') + D.fmtDuration(total),
+        planning.short ? h('span', { class: 'plan-short' }, " · Can't fit " + D.fmtDuration(planning.short) + ' before the deadline') : null),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn btn-sm', id: 'plan-review', onclick: review }, 'Review'),
+        h('button', { type: 'button', class: 'btn btn-sm', id: 'plan-dismiss', onclick: () => dismiss() }, 'Dismiss'),
+        h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'plan-accept', onclick: () => accept(planning.ghosts.map((g) => g.key)) }, 'Accept all')),
+    ];
+    if (!bar) { bar = h('div', { class: 'plan-bar', id: 'plan-bar', role: 'region', 'aria-label': 'Proposed blocks' }); document.body.append(bar); }
+    bar.replaceChildren(...content);
+  }
+  // Checklist of the proposals (the phone's way to accept; also on desktop).
+  function review() {
+    if (!planning) return;
+    const boxes = planning.ghosts.map((g) => ({ g, box: h('input', { type: 'checkbox', checked: true, id: 'pg-' + g.key }) }));
+    return modal({
+      title: 'Proposed blocks for ' + planning.d.title,
+      build(dlg) {
+        dlg.append(h('div', { class: 'dlg-body stack' },
+          h('ul', { class: 'plan-list' }, boxes.map(({ g, box }) => h('li', null,
+            h('label', { class: 'radio-row', for: 'pg-' + g.key }, box, h('span', { class: 'num' }, D.label(g.date) + ' · ' + D.fmtMin(g.start_min) + '–' + D.fmtMin(g.end_min) + ' · ' + D.fmtDuration(g.end_min - g.start_min))),
+            h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { dlg.close(''); st.setAnchor(g.date); } }, 'Show on calendar')))),
+          planning.short ? h('p', { class: 'field-hint' }, "Can't fit " + D.fmtDuration(planning.short) + ' before the deadline.') : null),
+        h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); dismiss(); } }, 'Dismiss all'),
+          h('button', { type: 'button', class: 'btn btn-primary', id: 'plan-accept-selected', onclick: () => { dlg.close(''); accept(boxes.filter((x) => x.box.checked).map((x) => x.g.key)); } }, 'Accept selected')));
+      },
+    });
+  }
+  // Grid: dashed ghosts in their day columns; a click asks Accept / Dismiss for that one.
+  function ghostEls(date, g0) {
+    if (!planning) return [];
+    return planning.ghosts.filter((g) => g.date === date && g.end_min > g0.dayStart && g.start_min < g0.dayEnd).map((g) => h('button', {
+      type: 'button', class: 'plan-ghost', 'data-ghost': g.key, 'aria-label': 'Proposed block for ' + planning.d.title + ', ' + D.fmtMin(g.start_min) + ' to ' + D.fmtMin(g.end_min) + '. Accept or dismiss.',
+      style: { top: (Math.max(g.start_min, g0.dayStart) - g0.dayStart) * g0.ppm + 'px', height: Math.max((Math.min(g.end_min, g0.dayEnd) - Math.max(g.start_min, g0.dayStart)) * g0.ppm - 1, 10) + 'px' },
+      onpointerdown: (e) => e.stopPropagation(),
+      onclick: async () => {
+        const v = await TB.dom.choose({ title: 'Proposed block', text: planning.d.title + ' · ' + D.label(g.date) + ' ' + D.fmtMin(g.start_min) + '–' + D.fmtMin(g.end_min),
+          buttons: [{ label: 'Dismiss', value: 'dismiss' }, { label: 'Accept', value: 'accept', kind: 'primary' }] });
+        if (v === 'accept') accept([g.key]); else if (v === 'dismiss') dismiss([g.key]);
+      },
+    }, h('span', { class: 'block-title' }, h('span', null, planning.d.title)), h('span', { class: 'block-time' }, D.fmtMin(g.start_min) + '–' + D.fmtMin(g.end_min))));
+  }
+
+  // Options for "Deadline" pickers in the block and task dialogs: open deadlines, plus the current one.
+  function deadlineOptions(cur) {
+    const list = R.listDeadlines().filter((d) => DL.isOpen(d) || d.id === cur);
+    return [h('option', { value: '' }, 'No deadline')].concat(list.map((d) => h('option', { value: String(d.id), selected: d.id === cur }, d.title + ' · ' + D.label(DL.localDue(d, zone()).date))));
   }
 
   // ---------- Export to calendar (7.10) ----------
@@ -182,6 +356,8 @@
       info: h('input', { type: 'checkbox', id: 'dl-info', checked: !!v.informational }),
       prio: h('select', { class: 'select', id: 'dl-prio' }, [1, 2, 3, 4].map((p) => h('option', { value: String(p), selected: p === v.priority }, PRIO[p]))),
       effort: h('input', { class: 'input', id: 'dl-effort', type: 'number', min: '1', placeholder: 'minutes', value: v.effort_min || '' }),
+      startBy: h('input', { class: 'input', id: 'dl-startby', type: 'date', value: v.start_by || '' }),
+      buffer: h('input', { class: 'input', id: 'dl-buffer', type: 'number', min: '0', placeholder: 'auto', value: v.buffer_min || '' }),
       cat: h('select', { class: 'select', id: 'dl-cat' }, h('option', { value: '' }, 'No category'),
         st.activeCategories().map((c) => h('option', { value: String(c.id), selected: c.id === v.category_id }, c.name))),
       url: h('input', { class: 'input', id: 'dl-url', type: 'url', value: v.url, placeholder: 'https://…' }),
@@ -244,6 +420,8 @@
           h('div', { class: 'row' }, field('dl-date', 'Due date', f.date, dateHint), field('dl-time', 'Time (empty = all day)', f.time)),
           h('div', { class: 'field' }, h('label', { for: 'dl-tz' }, 'Time zone'), f.tz, f.tzOther, zoneHint),
           h('div', { class: 'row' }, field('dl-hard', 'Type', f.hard), field('dl-effort', 'Effort (min)', f.effort)),
+          h('div', { class: 'row' }, field('dl-startby', 'Can start from (optional)', f.startBy),
+            field('dl-buffer', 'Buffer before (min)', f.buffer, h('span', { class: 'field-hint' }, 'Finish this early. Empty: ' + st.settings.hard_buffer_pct + ' % of the effort for hard deadlines'))),
           h('label', { class: 'radio-row' }, f.info, 'Informational (an event or result day: countdown only, no effort)'),
           field('dl-cat', 'Category', f.cat),
           h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'dl-rem-label' }, 'Remind me before'), remBox,
@@ -257,11 +435,15 @@
           err.textContent = '';
           const effort = f.effort.value.trim() ? Math.round(+f.effort.value) : null;
           if (effort !== null && !(effort > 0)) { err.textContent = 'Effort must be a positive number of minutes.'; return; }
+          const buffer = f.buffer.value.trim() ? Math.round(+f.buffer.value) : 0;
+          if (!(buffer >= 0)) { err.textContent = 'Buffer must be 0 or more minutes.'; return; }
+          if (f.startBy.value && f.startBy.value > f.date.value) { err.textContent = 'Start date must be on or before the due date.'; return; }
           const row = {
             title: f.title.value, kind: f.kind.value, due_date: f.date.value, due_min: f.time.value ? minOf(f.time.value) : null, tz: tzValue(),
             hardness: f.hard.value, informational: f.info.checked ? 1 : 0, priority: +f.prio.value, effort_min: effort,
             category_id: f.cat.value ? +f.cat.value : null, url: f.url.value.trim(), location: f.location.value.trim(), notes: f.notes.value,
             reminders: JSON.stringify([...rem].sort((a, b) => b - a)),
+            start_by: f.startBy.value || null, buffer_min: buffer,
           };
           try {
             if (isNew) {
@@ -308,5 +490,5 @@
       list.length > 2 ? h('span', { class: 'month-more' }, '+' + (list.length - 2)) : null);
   }
 
-  TB.deadlinesUI = { panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog };
+  TB.deadlinesUI = { panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog, plan, ghostEls, deadlineOptions, slackAll, get planning() { return planning; } };
 })();

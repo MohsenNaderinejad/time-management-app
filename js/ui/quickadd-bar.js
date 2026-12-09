@@ -16,19 +16,25 @@
       slotMin: s.slot_min,
       weekStart: s.week_start,
       workDays: s.work_days,
+      deadlineTz: s.default_deadline_tz,
     };
   }
 
   function describe(r) {
     const parts = [];
     const chip = (text, cls, style) => h('span', { class: 'chip' + (cls ? ' ' + cls : ''), style }, text);
-    if (r.kind === 'task') {
+    const dlText = (d) => TB.deadlines.dueText(d, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+    if (r.kind === 'deadline') {
+      parts.push(chip('Deadline'), chip(dlText(r.deadline), 'num'));
+      if (r.effort_min) parts.push(chip('~' + D.fmtDuration(r.effort_min) + ' of work'));
+    } else if (r.kind === 'task') {
       parts.push(chip('Inbox task'));
       if (r.estimate_min) parts.push(chip('~' + D.fmtDuration(r.estimate_min)));
       if (r.due_date) parts.push(chip('due ' + D.label(r.due_date)));
     } else {
       parts.push(chip(r.kind === 'rule' ? r.repeatText : 'Block'));
       parts.push(chip(D.label(r.date) + ' · ' + D.fmtMin(r.start_min) + '–' + D.fmtMin(r.end_min), 'num'));
+      if (r.deadline) parts.push(chip('for deadline ' + dlText(r.deadline), 'num'));
     }
     if (r.category) parts.push(chip(r.category.name, 'chip-cat', { '--cat': r.category.color }));
     parts.push(h('span', null, '“' + r.title + '”'));
@@ -57,11 +63,17 @@
     if (!r || !r.ok) return;
     try {
       let msg;
-      if (r.kind === 'task') {
+      if (r.kind === 'deadline') {
+        TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id, effort_min: r.effort_min || null }, r.deadline));
+        msg = 'Added deadline';
+      } else if (r.kind === 'task') {
         TB.repo.createTask({ title: r.title, category_id: r.category_id, estimate_min: r.estimate_min || null, due_date: r.due_date || null });
         msg = 'Added to inbox';
       } else if (r.kind === 'block') {
-        TB.repo.createBlock({ date: r.date, start_min: r.start_min, end_min: r.end_min, title: r.title, category_id: r.category_id });
+        const b = { date: r.date, start_min: r.start_min, end_min: r.end_min, title: r.title, category_id: r.category_id };
+        if (r.deadline) TB.repo.group({ kind: 'create', label: 'Added "' + r.title + '" and its deadline' }, () =>
+          TB.repo.createBlock(Object.assign(b, { deadline_id: TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id }, r.deadline)) })));
+        else TB.repo.createBlock(b);
         msg = 'Added ' + D.label(r.date) + ' ' + D.fmtMin(r.start_min);
       } else {
         TB.repo.createRule({ title: r.title, category_id: r.category_id, rrule: r.rrule, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
@@ -69,6 +81,7 @@
       }
       input.value = '';
       update();
+      if (r.kind === 'deadline') { TB.toast.show({ text: msg, action: { label: 'Show', run: () => TB.inbox.show('deadlines') } }); return; }
       const visible = r.kind !== 'task' && st.dates().includes(r.date);
       TB.toast.show(r.kind === 'task' || visible ? msg : { text: msg, action: { label: 'Show', run: () => st.setAnchor(r.date) } });
     } catch (e) {

@@ -437,3 +437,27 @@ kbd, .kbd {
 .dl-today-row svg { flex: none; color: var(--tier); }
 .dl-today-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .dl-today-row .num { font-variant-numeric: tabular-nums; font-size: var(--fs-13); }
+.dl-sortbar { justify-content: flex-start; gap: var(--space-2); }
+.select-sm { height: 32px; font-size: var(--fs-13); width: auto; min-width: 0; flex: 1; }
+.dl-slack { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-1); font-size: var(--fs-12); color: var(--text-muted); }
+.dl-slack-chip { height: 20px; padding: 0 8px; color: var(--text); }
+.dl-slack-chip[data-slack="on_track"], .dl-slack-chip[data-slack="covered"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.dl-slack-chip[data-slack="at_risk"] { background: color-mix(in srgb, var(--warning) 22%, var(--surface)); }
+.dl-slack-chip[data-slack="cant"] { background: var(--danger); color: var(--on-danger); font-weight: 600; }
+.dl-progress { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.dl-effort { display: inline-block; width: 56px; height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.dl-effort i { display: block; height: 100%; background: var(--accent); }
+.dl-work { list-style: none; margin: 0; padding: 0; font-size: var(--fs-13); display: grid; gap: 2px; }
+.dl-work li[data-status="done"] { color: var(--text-muted); }
+.plan-bar {
+  position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-4);
+  max-width: min(720px, calc(100vw - 24px)); padding: var(--space-2) var(--space-3);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+  font-size: var(--fs-13);
+}
+.plan-bar .btn-row { margin-left: auto; }
+.plan-short { color: var(--danger); }
+.plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.plan-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+@media (pointer: coarse) { .select-sm { height: 44px; } }
