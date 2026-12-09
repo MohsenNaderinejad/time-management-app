@@ -10,7 +10,7 @@
     [['←', '→'], 'Previous / next period'], [['n'], 'Quick-add'], [['i'], 'Toggle inbox'], [['u'], 'Toggle deadlines'], [['s'], 'Weekly stats'],
     [[','], 'Settings'], [['f'], 'Start / stop focus timer'], [['?'], 'This help'], [['Enter'], 'Edit selected block'],
     [['x'], 'Toggle selected done / planned'], [['Del'], 'Delete selected (undoable)'], [['Ctrl', 'Z'], 'Undo'], [['Ctrl', 'Shift', 'Z'], 'Redo (also Ctrl+Y)'],
-    [['Shift', 'S'], 'Swap selected with… (arrows, Enter)'], [['[', ']'], 'Swap with previous / next block'], [['b'], 'Selected bumps what it overlaps'],
+    [['Shift', 'P'], 'Projects'], [['Shift', 'S'], 'Swap selected with… (arrows, Enter)'], [['[', ']'], 'Swap with previous / next block'], [['b'], 'Selected bumps what it overlaps'],
     [['l'], 'Running late: shift the rest of the day'], [['Alt', 'drag'], 'Drop on a block to swap'], [['Shift', 'drop'], 'Bump what it lands on'],
     [['Alt', '↑/↓'], 'Move selected one slot'], [['Alt', 'Shift', '↑/↓'], 'Resize selected end'], [['Alt', '←/→'], 'Move selected a day (week)'],
     [['Esc'], 'Cancel drag, close dialog, deselect'],
@@ -90,6 +90,7 @@
       case '?': help(); break;
       case 'Enter': if (occ) TB.blocks.openEdit(occ); else handled = false; break;
       case 'x': if (occ) TB.blocks.toggleDone(occ); else handled = false; break;
+      case 'P': TB.projectsUI.open(); break;
       case 'S': if (occ) TB.swapUI.keyPick(occ); else handled = false; break;
       case '[': case ']': if (occ) TB.swapUI.adjacent(occ, k === '[' ? -1 : 1); else handled = false; break;
       case 'b': if (occ) TB.swapUI.bumpSelected(occ); else handled = false; break;

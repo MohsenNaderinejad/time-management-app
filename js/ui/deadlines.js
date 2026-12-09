@@ -66,7 +66,17 @@
   // → Map id → slack result (+ days, done, E) for open, non-informational deadlines.
   function slackAll(list, now) {
     const z = zone(), set = st.settings, { lo, hi } = planHours();
-    const todo = list.filter((d) => d.id != null && DL.isOpen(d) && !d.informational && d.effort_min);
+    // A project's finish line (10.3): W(D) is the project's work M(p), E = R + S, done = S.
+    const proj = new Map();
+    for (const d of list) {
+      const p = d.is_final && d.project_id && DL.isOpen(d) ? R.getProject(d.project_id) : null;
+      if (!p) continue;
+      const s = R.projectStats(p, D.today());
+      if (s.remaining > 0) proj.set(d.id, { E: s.remaining + s.spent, done: s.spent, pid: p.id });
+    }
+    const pm = proj.size ? R.projectMaps() : null;
+    const eff = (d) => (proj.has(d.id) ? Object.assign({}, d, { effort_min: proj.get(d.id).E }) : d);
+    const todo = list.filter((d) => d.id != null && DL.isOpen(d) && !d.informational && eff(d).effort_min).map(eff);
     const wins = new Map(todo.map((d) => [d, DL.planWindow(d, now, z, set)]));
     const ws = [...wins.values()].filter(Boolean);
     const out = new Map();
@@ -83,9 +93,10 @@
       const w = wins.get(d);
       const days = w ? DL.windowDays(w, lo, hi).map((x) => {
         const os = (byDate.get(x.date) || []).filter((o) => o.status !== 'cancelled');
-        return Object.assign(x, { busy: os.map((o) => [o.start_min, o.end_min]), linked: os.filter((o) => o.status === 'planned' && DL.inW(o, d.id, tdl)).map((o) => [o.start_min, o.end_min]) });
+        const mine = proj.has(d.id) ? (o) => TB.projects.memberOf(o, pm.task, pm.deadline) === proj.get(d.id).pid : (o) => DL.inW(o, d.id, tdl);
+        return Object.assign(x, { busy: os.map((o) => [o.start_min, o.end_min]), linked: os.filter((o) => o.status === 'planned' && mine(o)).map((o) => [o.start_min, o.end_min]) });
       }) : [];
-      const done = R.deadlineDoneMin(d.id);
+      const done = proj.has(d.id) ? proj.get(d.id).done : R.deadlineDoneMin(d.id);
       out.set(d.id, Object.assign(DL.slack(d.effort_min, done, days, set.risk_k), { days, done, E: d.effort_min }));
     }
     return out;
@@ -169,17 +180,25 @@
       due: (a, b) => a.due_ts - b.due_ts,
       slack: (a, b) => ((slacks.get(a.id) || {}).S ?? Infinity) - ((slacks.get(b.id) || {}).S ?? Infinity) || a.due_ts - b.due_ts,
       priority: (a, b) => a.priority - b.priority || a.due_ts - b.due_ts,
-    }[sortBy];
+    }[sortBy] || ((a, b) => a.due_ts - b.due_ts);
     for (const [k, list] of by) if (k !== 'closed') list.sort(order);
     const closed = by.get('closed').sort((a, b) => b.due_ts - a.due_ts);
     const shown = [...by.values()].reduce((n, l) => n + l.length, 0) - closed.length;
     TB.bus.emit('deadlines:rendered');
-    const sections = GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) =>
+    // Group by project (10.4): one section per project, open deadlines by due time, then those without one.
+    const projGroups = () => {
+      const open = [...by.entries()].filter(([k]) => k !== 'closed').flatMap(([, l]) => l).sort((a, b) => a.due_ts - b.due_ts);
+      const ps = R.listProjects().filter((p) => open.some((d) => d.project_id === p.id));
+      return ps.map((p) => [p.title, open.filter((d) => d.project_id === p.id)]).concat([['No project', open.filter((d) => !d.project_id)]]).filter(([, l]) => l.length)
+        .map(([label, l]) => h('section', { class: 'dl-group', 'aria-label': label }, h('h3', { class: 'inbox-section-title' }, h('span', null, label + ' · ' + l.length)),
+          h('ul', null, l.map((d) => rowEl(d, now, slacks.get(d.id))))));
+    };
+    const sections = sortBy === 'project' ? projGroups() : GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) =>
       h('section', { class: 'dl-group', 'aria-label': label },
         h('h3', { class: 'inbox-section-title' + (k === 'overdue' ? ' is-overdue' : '') }, h('span', null, label + ' · ' + by.get(k).length)),
         h('ul', null, by.get(k).map((d) => rowEl(d, now, slacks.get(d.id))))));
     const sortSel = h('select', { class: 'select select-sm', id: 'dl-sort', 'aria-label': 'Sort deadlines' },
-      [['due', 'By due time'], ['slack', 'Least slack first'], ['priority', 'By priority']].map(([v, l]) => h('option', { value: v, selected: v === sortBy }, l)));
+      [['due', 'By due time'], ['slack', 'Least slack first'], ['priority', 'By priority'], ['project', 'By project']].map(([v, l]) => h('option', { value: v, selected: v === sortBy }, l)));
     sortSel.addEventListener('change', () => { sortBy = sortSel.value; TB.inbox.render(); });
     return [
       h('div', { class: 'dl-toolbar' },
@@ -440,6 +459,8 @@
       effort: h('input', { class: 'input', id: 'dl-effort', type: 'number', min: '1', placeholder: 'minutes', value: v.effort_min || '' }),
       startBy: h('input', { class: 'input', id: 'dl-startby', type: 'date', value: v.start_by || '' }),
       buffer: h('input', { class: 'input', id: 'dl-buffer', type: 'number', min: '0', placeholder: 'auto', value: v.buffer_min || '' }),
+      project: h('select', { class: 'select', id: 'dl-project' }, TB.projectsUI.projectOptions(v.project_id || null)),
+      final: h('input', { type: 'checkbox', id: 'dl-final', checked: !!v.is_final }),
       cat: h('select', { class: 'select', id: 'dl-cat' }, h('option', { value: '' }, 'No category'),
         st.activeCategories().map((c) => h('option', { value: String(c.id), selected: c.id === v.category_id }, c.name))),
       url: h('input', { class: 'input', id: 'dl-url', type: 'url', value: v.url, placeholder: 'https://…' }),
@@ -580,6 +601,8 @@
             field('dl-buffer', 'Buffer before (min)', f.buffer, h('span', { class: 'field-hint' }, 'Finish this early. Empty: ' + st.settings.hard_buffer_pct + ' % of the effort for hard deadlines'))),
           h('label', { class: 'radio-row' }, f.info, 'Informational (an event or result day: countdown only, no effort)'),
           h('div', { class: 'row' }, field('dl-cat', 'Category', f.cat), rule || tplOf ? null : field('dl-parent', 'Part of', f.parent)),
+          rule || tplOf ? null : h('div', { class: 'row row-top' }, field('dl-project', 'Project (makes it a milestone)', f.project),
+            h('label', { class: 'radio-row pj-final-row' }, f.final, 'The project\'s finish line')),
           h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'dl-rem-label' }, 'Remind me before'), remBox,
             h('div', { class: 'row rem-custom' }, remCustom, remUnit, h('button', { type: 'button', class: 'btn btn-sm', onclick: addCustom }, 'Add')),
             h('span', { class: 'field-hint' }, 'Alarms ring from your calendar app after Export to calendar; Timebox cannot alert you while it is closed.')),
@@ -601,7 +624,12 @@
             reminders: JSON.stringify([...rem].sort((a, b) => b - a)),
             start_by: f.startBy.value || null, buffer_min: buffer,
           };
-          if (!rule && !tplOf) row.parent_id = f.parent.value ? +f.parent.value : null;
+          if (!rule && !tplOf) {
+            row.parent_id = f.parent.value ? +f.parent.value : null;
+            row.project_id = f.project.value ? +f.project.value : null;
+            row.is_final = row.project_id && f.final.checked ? 1 : 0;
+            if (row.is_final) { const cur = R.finalOf(row.project_id); if (cur && (!d || cur.id !== d.id)) { err.textContent = '"' + cur.title + '" is already that project\'s finish line.'; return; } }
+          }
           const rr = repeatRule();
           if (rr && row.parent_id) { err.textContent = 'A repeating deadline cannot be part of another one.'; return; }
           // The end (count or date) belongs to the Custom… pattern only; presets repeat without end.
@@ -626,6 +654,7 @@
           h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
           h('button', { type: 'submit', class: 'btn btn-primary', form: 'dl-form' }, isNew ? 'Add' : 'Save')));
+        TB.projectsUI.linkCategory(f.project, f.cat);
         fillRepeat();
         hints();
       },

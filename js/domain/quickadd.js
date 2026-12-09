@@ -3,6 +3,7 @@
 //   range  14-16 | 14:00-15:30 | 9am-11am | 9 to 11
 //   date   @today @tod @tomorrow @tom @mon..@sunday @2026-12-01 @01/12
 //   cat    #os  (exact slug, else unique prefix of slug or name)
+//   project +paper (slug or unique prefix among open projects; '+1' and 'C+' stay text)
 //   dur    ~90m ~1.5h ~1h30m
 //   repeat *daily *weekdays *weekly, or an "every …" phrase (nlrepeat.js): every 2 weeks on mon, wed · every workday
 //   deadline {sun 23:59} {2027-05-15 23:59 aoe} {fri}: with a time → a block linked to it, without → the deadline alone
@@ -85,6 +86,19 @@
     return { error: 'Ambiguous #' + ident + ': ' + hits.map((c) => c.name + ' (#' + c.slug + ')').join(', ') };
   }
 
+  // +name: exact slug, else a unique slug or title prefix among projects not done or dropped (ctx.projects).
+  function findProject(ident, projects) {
+    const q = ident.toLowerCase();
+    const list = (projects || []).filter((p) => p.status !== 'done' && p.status !== 'dropped');
+    const exact = list.filter((p) => p.slug === q);
+    if (exact.length === 1) return exact[0];
+    const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const hits = list.filter((p) => p.slug.startsWith(q) || norm(p.title).startsWith(norm(q)));
+    if (hits.length === 1) return hits[0];
+    if (!hits.length) throw new Error('Unknown project +' + ident);
+    throw new Error('Ambiguous +' + ident + ': ' + hits.map((p) => p.title + ' (+' + p.slug + ')').join(', '));
+  }
+
   function snap(m, slot) { return Math.round(m / slot) * slot; }
 
   const ZONES = { aoe: 'Etc/GMT+12', utc: 'UTC', tehran: 'Asia/Tehran', irst: 'Asia/Tehran' };
@@ -126,7 +140,7 @@
       } else toks.push(raw[i]);
     }
 
-    let range = null, time = null, date = null, cat = null, dur = null, repeat = null, every = null;
+    let range = null, time = null, date = null, cat = null, dur = null, repeat = null, every = null, project = null;
     const title = [];
     const once = (cur, what) => { if (cur != null) throw new Error('Only one ' + what + ' allowed'); };
     const rctx = (day) => ({ date: day, weekStart: ctx.weekStart, workDays: ctx.workDays });
@@ -150,6 +164,9 @@
           const r = findCategory(t.slice(1), ctx.categories);
           if (r.error) throw new Error(r.error);
           cat = r.cat;
+        } else if (first === '+' && /^\+[a-z]/i.test(t)) { // "+1" or "C+" stay text
+          once(project, 'project');
+          project = findProject(t.slice(1), ctx.projects);
         } else if (first === '~') {
           once(dur, 'duration');
           dur = parseDur(t.slice(1));
@@ -179,7 +196,8 @@
     const text = title.join(' ').trim();
     if (!text) return fail('Title is empty');
     const warnings = [];
-    const base = { ok: true, title: text, category_id: cat ? cat.id : null, category: cat, warnings };
+    const base = { ok: true, title: text, category_id: cat ? cat.id : null, category: cat, warnings, project_id: project ? project.id : null, project };
+    if (project && !cat && project.category_id) base.category_id = project.category_id; // the project's category fills in
 
     if (deadline) base.deadline = deadline;
     if (range == null && time == null) {

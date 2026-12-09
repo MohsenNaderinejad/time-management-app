@@ -46,6 +46,7 @@
           h('div', { class: 'menu-label' }, 'More'),
           item('Stats', 'chart', click('btn-stats')),
           item('Changes', 'history', click('btn-changes')),
+          item('Projects', 'folder', click('btn-projects')),
           item('Semester', 'school', click('btn-semester')),
           item('Categories', 'tag', click('btn-categories')),
           item('Settings', 'settings', click('btn-settings')),

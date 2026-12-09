@@ -219,7 +219,14 @@
   const listTasks = () => S.all(`SELECT * FROM tasks WHERE status IN ('open','scheduled','done')
     ORDER BY CASE status WHEN 'done' THEN 1 ELSE 0 END, priority DESC, sort_order, id`);
   const getTask = (id) => S.get('SELECT * FROM tasks WHERE id = ?', [id]);
+  // A task's milestone must be a deadline of the task's own project (10.2).
+  function checkMilestone(t) {
+    if (t.milestone_id == null) return;
+    const d = S.get('SELECT project_id FROM deadlines WHERE id = ?', [t.milestone_id]);
+    if (!d || d.project_id == null || d.project_id !== t.project_id) throw new Error('That milestone belongs to another project.');
+  }
   function createTask(t) {
+    checkMilestone(t);
     return group({ kind: 'create', label: 'Added task ' + q(t.title.trim()) }, () => {
       const order = S.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM tasks').n;
       const ts = now();
@@ -228,6 +235,7 @@
   }
   function updateTask(id, patch) {
     const t = getTask(id);
+    checkMilestone(Object.assign({}, t, patch));
     const verb = patch.status === 'done' && t.status !== 'done' ? 'Completed task ' : 'Edited task ';
     group({ kind: 'edit', label: verb + q(t.title) }, () => updateRow('tasks', id, Object.assign({}, patch, { updated_at: now() })));
   }
@@ -236,6 +244,7 @@
     group({ kind: 'delete', label: 'Deleted task ' + q(t.title) }, () => {
       // Blocks keep their history and lose the link.
       for (const b of S.all('SELECT id FROM blocks WHERE task_id = ?', [id])) updateRow('blocks', b.id, { task_id: null, updated_at: now() });
+      for (const x of S.all('SELECT id FROM checklist_items WHERE task_id = ?', [id])) deleteRow('checklist_items', x.id);
       deleteRow('tasks', id);
     });
   }
@@ -308,8 +317,8 @@
     });
   }
 
-  const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id', 'deadline_id'];
-  const SERIES_FIELDS = ['title', 'category_id', 'notes', 'start_min', 'end_min'];
+  const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id', 'deadline_id', 'project_id'];
+  const SERIES_FIELDS = ['title', 'category_id', 'notes', 'start_min', 'end_min', 'project_id'];
   const PATTERN_FIELDS = ['rrule', 'count', 'until'];
   const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };
   const seriesOf = (ruleId) => ({
@@ -586,7 +595,10 @@
     group({ kind: 'delete', label: 'Deleted ' + ACADEMIC_NAME[table] + (r && (r.title || r.name || r.label) ? ' ' + q(r.title || r.name || r.label) : '') }, () => {
       (function del(tbl, id) {
         for (const [child, col] of CHILDREN[tbl] || []) for (const c of S.all('SELECT id FROM ' + child + ' WHERE ' + col + ' = ?', [id])) del(child, c.id);
-        if (tbl === 'courses') for (const d of S.all('SELECT id FROM deadlines WHERE course_id = ?', [id])) updateRow('deadlines', d.id, { course_id: null });
+        if (tbl === 'courses') {
+          for (const d of S.all('SELECT id FROM deadlines WHERE course_id = ?', [id])) updateRow('deadlines', d.id, { course_id: null });
+          for (const p of S.all('SELECT id FROM projects WHERE course_id = ?', [id])) updateRow('projects', p.id, { course_id: null });
+        }
         deleteRow(tbl, id);
       })(table, id);
     });
@@ -745,6 +757,7 @@
     if (!TB.tz.isValidZone(r.tz)) throw new Error('Unknown time zone ' + r.tz);
     if (!(Number.isInteger(r.priority) && r.priority >= 1 && r.priority <= 4)) throw new Error('Priority must be 1 to 4.');
     if (r.effort_min != null && !(Number.isInteger(r.effort_min) && r.effort_min > 0)) throw new Error('Effort must be a positive number of minutes.');
+    if (r.is_final && r.project_id == null) throw new Error('A finish line needs a project.');
     let rem;
     try { rem = JSON.parse(r.reminders); } catch (_) { rem = null; }
     if (!Array.isArray(rem) || rem.some((o) => !(Number.isInteger(o) && o > 0 && o <= 60 * 1440))) throw new Error('Reminders must be minutes before the deadline (up to 60 days).');
@@ -842,6 +855,7 @@
         // Linked work keeps its history and loses the link; logged here so undo restores it (no silent SET NULL).
         for (const t of ['blocks', 'tasks'])
           for (const r of S.all('SELECT id FROM ' + t + ' WHERE deadline_id = ?', [id])) updateRow(t, r.id, { deadline_id: null });
+        for (const r of S.all('SELECT id FROM tasks WHERE milestone_id = ?', [id])) updateRow('tasks', r.id, { milestone_id: null });
         for (const c of S.all('SELECT id FROM deadlines WHERE parent_id = ? OR series_id = ?', [id, id])) del(c.id);
         for (const x of S.all('SELECT id FROM deadline_extensions WHERE deadline_id = ?', [id])) deleteRow('deadline_extensions', x.id);
         const rule = S.get('SELECT rule_id FROM deadlines WHERE id = ?', [id]).rule_id;
@@ -859,7 +873,169 @@
     return moved.length;
   }
 
+  // ---------- Projects (PROMPTv3 10) ----------
+  const PJ = () => TB.projects;
+  const listProjects = () => S.all('SELECT * FROM projects ORDER BY sort_order, priority DESC, id');
+  const getProject = (id) => S.get('SELECT * FROM projects WHERE id = ?', [id]);
+  function freeSlug(title, selfId) {
+    const base = PJ().slugify(title);
+    for (let i = 1; ; i++) {
+      const s = i === 1 ? base : base + '-' + i;
+      const hit = S.get('SELECT id FROM projects WHERE slug = ?', [s]);
+      if (!hit || hit.id === selfId) return s;
+    }
+  }
+  function projectRow(p) {
+    const r = Object.assign({}, p, { title: String(p.title || '').trim() });
+    if (!r.title) throw new Error('Title is required.');
+    if (r.color != null && !/^#[0-9a-f]{6}$/i.test(r.color)) throw new Error('Pick a color like #3b82f6.');
+    if (r.effort_min != null && !(Number.isInteger(r.effort_min) && r.effort_min > 0)) throw new Error('Effort must be a positive number of minutes.');
+    if (r.start_date != null && !TB.dates.isValid(r.start_date)) throw new Error('Bad start date.');
+    if (!PJ().STATUSES.includes(r.status)) throw new Error('Unknown status ' + r.status);
+    return r;
+  }
+  // p.final: { due_date, due_min, tz, title? } adds the finish-line milestone.
+  function createProject(p) {
+    return group({ kind: 'create', label: 'Added project ' + q(String(p.title).trim()) }, () => {
+      const ts = now();
+      const fin = p.final;
+      const row = projectRow(Object.assign({ description: '', status: 'active', priority: 2, url: '', color: null, category_id: null, course_id: null, effort_min: null, start_date: null,
+        sort_order: S.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM projects').n, created_at: ts, updated_at: ts }, p));
+      delete row.final;
+      row.slug = p.slug || freeSlug(row.title);
+      const id = insertRow('projects', row);
+      if (fin) createDeadline(Object.assign({ title: fin.title || row.title, kind: 'milestone', category_id: row.category_id }, fin, { project_id: id, is_final: 1 }));
+      return id;
+    });
+  }
+  function updateProject(id, patch) {
+    const p0 = getProject(id);
+    const closing = patch.status && patch.status !== p0.status;
+    const label = (closing ? 'Marked ' + PJ().LABEL[patch.status].toLowerCase() + ' ' : 'Edited project ') + q(p0.title);
+    return group({ kind: 'edit', label }, () => {
+      const extra = { updated_at: now() };
+      if (closing) extra.status_at = ['done', 'dropped'].includes(patch.status) ? now() : null;
+      if (patch.title && patch.title.trim() !== p0.title) extra.slug = freeSlug(patch.title, id);
+      updateRow('projects', id, Object.assign(projectRow(Object.assign({}, p0, patch)), extra));
+    });
+  }
+  // Done flow (10.4): open tasks done or to the inbox, open milestones done or cancelled; one group.
+  function finishProject(id, how) {
+    const p = getProject(id);
+    return group({ kind: 'edit', label: (how.status === 'dropped' ? 'Dropped ' : 'Finished ') + q(p.title) }, () => {
+      const ts = now();
+      for (const t of S.all("SELECT * FROM tasks WHERE project_id = ? AND status IN ('open','scheduled')", [id]))
+        updateRow('tasks', t.id, how.tasks === 'done' ? { status: 'done', updated_at: ts } : { project_id: null, milestone_id: null, status: 'open', updated_at: ts });
+      for (const d of S.all("SELECT id FROM deadlines WHERE project_id = ? AND status = 'open'", [id])) updateDeadline(d.id, { status: how.milestones === 'done' ? 'done' : 'cancelled' });
+      updateRow('projects', id, { status: how.status || 'done', status_at: ts, updated_at: ts });
+    });
+  }
+  // Delete (10.6): unlink everything (default) or delete tasks, one-off blocks and milestones too. Every write logged.
+  function deleteProject(id, withItems) {
+    const p = getProject(id);
+    return group({ kind: 'delete', label: 'Deleted project ' + q(p.title) + (withItems ? ' and its work' : '') }, () => {
+      const ts = now();
+      if (withItems) {
+        for (const t of S.all('SELECT id FROM tasks WHERE project_id = ?', [id])) deleteTask(t.id);
+        for (const b of S.all('SELECT id FROM blocks WHERE project_id = ? AND rule_id IS NULL', [id])) deleteRow('blocks', b.id);
+        for (const d of S.all('SELECT id FROM deadlines WHERE project_id = ? AND parent_id IS NULL AND series_id IS NULL', [id])) if (getDeadline(d.id)) deleteDeadline(d.id);
+      }
+      for (const t of ['tasks', 'blocks', 'recurrence_rules', 'deadlines'])
+        for (const r of S.all('SELECT id FROM ' + t + ' WHERE project_id = ?', [id])) updateRow(t, r.id, Object.assign({ project_id: null }, t === 'deadlines' ? { is_final: 0 } : {}, t === 'tasks' ? { milestone_id: null } : {}, { updated_at: ts }));
+      deleteRow('projects', id);
+    });
+  }
+  // Blocks in M(p) (rows, not virtual occurrences): own project, else the task's, else the deadline's.
+  const projectBlocks = (id, where, args) => S.all(`SELECT b.* FROM blocks b LEFT JOIN tasks t ON t.id = b.task_id LEFT JOIN deadlines d ON d.id = b.deadline_id
+    WHERE b.status <> 'cancelled' AND (b.project_id = ? OR (b.project_id IS NULL AND t.project_id = ?) OR (b.project_id IS NULL AND t.project_id IS NULL AND d.project_id = ?))` + (where ? ' AND ' + where : '') + ' ORDER BY b.date, b.start_min', [id, id, id].concat(args || []));
+  const projectMaps = () => ({
+    task: new Map(S.all('SELECT id, project_id FROM tasks WHERE project_id IS NOT NULL').map((t) => [t.id, t.project_id])),
+    deadline: new Map(S.all('SELECT id, project_id FROM deadlines WHERE project_id IS NOT NULL').map((d) => [d.id, d.project_id])),
+  });
+  const projectTasks = (id) => S.all("SELECT * FROM tasks WHERE project_id = ? AND status <> 'archived' ORDER BY CASE status WHEN 'done' THEN 1 ELSE 0 END, sort_order, id", [id]);
+  const milestonesOf = (id) => S.all("SELECT * FROM deadlines WHERE project_id = ? AND status <> 'cancelled' AND series_id IS NULL ORDER BY due_ts, id", [id]);
+  const finalOf = (id) => S.get('SELECT * FROM deadlines WHERE project_id = ? AND is_final = 1', [id]);
+  // Everything the project card and page need, computed once.
+  function projectStats(p, today) {
+    const set = getSettings();
+    const tasks = projectTasks(p.id);
+    const items = checklistCounts(tasks.map((t) => t.id));
+    const ms = milestonesOf(p.id);
+    const done = projectBlocks(p.id, "b.status = 'done'");
+    const spent = done.reduce((n, b) => n + b.end_min - b.start_min, 0);
+    const from28 = TB.dates.addDays(today, -28);
+    const s28 = done.filter((b) => b.date > from28 && b.date <= today).reduce((n, b) => n + b.end_min - b.start_min, 0);
+    const fin = finalOf(p.id);
+    const R = PJ().remaining(p.effort_min, spent, tasks.filter((t) => t.status !== 'done'), set.default_block_min, items);
+    const lastDone = done.length ? done[done.length - 1].date : null;
+    return { tasks, items, milestones: ms, final: fin, spent, s28, remaining: R, lastDone,
+      progress: PJ().progress(tasks, items, ms, spent, p.effort_min), forecast: PJ().forecast(R, s28, today, fin && fin.due_date) };
+  }
+
+  // ---------- Checklists (task sub-items) ----------
+  const checklistOf = (taskId) => S.all('SELECT * FROM checklist_items WHERE task_id = ? ORDER BY sort_order, id', [taskId]);
+  function checklistCounts(ids) {
+    const out = new Map();
+    const rows = ids == null ? S.all('SELECT task_id, SUM(done) AS done, COUNT(*) AS total FROM checklist_items GROUP BY task_id')
+      : ids.length ? S.all('SELECT task_id, SUM(done) AS done, COUNT(*) AS total FROM checklist_items WHERE task_id IN (' + ids.map(() => '?').join(',') + ') GROUP BY task_id', ids) : [];
+    for (const r of rows) out.set(r.task_id, { done: r.done, total: r.total });
+    return out;
+  }
+  function addChecklistItem(taskId, title) {
+    title = String(title || '').trim();
+    if (!title) throw new Error('The item needs a title.');
+    return group({ kind: 'create', label: 'Added ' + q(title) + ' to ' + q(getTask(taskId).title) }, () => {
+      const ts = now();
+      return insertRow('checklist_items', { task_id: taskId, title, done: 0, sort_order: S.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM checklist_items WHERE task_id = ?', [taskId]).n, created_at: ts, updated_at: ts });
+    });
+  }
+  function updateChecklistItem(id, patch) {
+    const x = S.get('SELECT * FROM checklist_items WHERE id = ?', [id]);
+    const label = patch.done != null ? (patch.done ? 'Checked ' : 'Unchecked ') + q(x.title) : 'Edited ' + q(x.title);
+    group({ kind: 'edit', label }, () => updateRow('checklist_items', id, Object.assign({}, patch, { updated_at: now() })));
+  }
+  function deleteChecklistItem(id) {
+    const x = S.get('SELECT * FROM checklist_items WHERE id = ?', [id]);
+    group({ kind: 'delete', label: 'Deleted ' + q(x.title) }, () => deleteRow('checklist_items', id));
+  }
+
+  // ---------- Project templates (10.7): built-ins plus saved ones in settings.project_templates ----------
+  const templatesAll = () => PJ().TEMPLATES.concat(getSettings().project_templates || []);
+  // Milestones at offsets from the final date (same time and zone); tasks with estimates and their milestone.
+  function projectFromTemplate(tpl, title, fin) {
+    return group({ kind: 'generate', label: 'Added project ' + q(title) + ' from ' + q(tpl.name) }, () => {
+      const id = createProject({ title, status: 'active', effort_min: null });
+      const ids = tpl.milestones.map((m) => createDeadline({ title: m.title, kind: m.kind || 'milestone', due_date: TB.dates.addDays(fin.due_date, m.offset), due_min: fin.due_min,
+        tz: fin.tz || tpl.tz || getSettings().default_deadline_tz, project_id: id, is_final: m.final ? 1 : 0 }));
+      for (const t of tpl.tasks) createTask({ title: t.title, estimate_min: t.estimate_min || null, project_id: id, milestone_id: t.m != null ? ids[t.m] : null });
+      return id;
+    });
+  }
+  function saveProjectTemplate(id, name) {
+    const fin = finalOf(id);
+    if (!fin) throw new Error('Set a finish line first: templates count days from it.');
+    const ms = milestonesOf(id);
+    const tpl = { id: 'u' + Date.now().toString(36), name: String(name || getProject(id).title).trim(), tz: fin.tz,
+      milestones: ms.map((d) => ({ title: d.title, kind: d.kind, offset: TB.dates.diffDays(fin.due_date, d.due_date), final: !!d.is_final })),
+      tasks: projectTasks(id).map((t) => ({ title: t.title, estimate_min: t.estimate_min, m: t.milestone_id ? ms.findIndex((d) => d.id === t.milestone_id) : null })).map((t) => (t.m < 0 ? Object.assign(t, { m: null }) : t)) };
+    setSettings({ project_templates: (getSettings().project_templates || []).concat([tpl]) });
+    return tpl;
+  }
+  // Semester link (10.4): a project for a course's project assessment; its deadline becomes the finish line.
+  function projectFromAssessment(aid) {
+    const a = S.get('SELECT * FROM assessments WHERE id = ?', [aid]);
+    const c = S.get('SELECT * FROM courses WHERE id = ?', [a.course_id]);
+    const title = (c.code ? c.code + ' ' : '') + (a.title || 'Project');
+    return group({ kind: 'create', label: 'Added project ' + q(title) }, () => {
+      const id = createProject({ title, course_id: c.id, category_id: c.category_id || null });
+      if (a.deadline_id && getDeadline(a.deadline_id)) updateRow('deadlines', a.deadline_id, { project_id: id, is_final: 1, updated_at: now() });
+      return id;
+    });
+  }
+
   TB.repo = {
+    listProjects, getProject, createProject, updateProject, finishProject, deleteProject, projectBlocks, projectMaps, projectTasks, milestonesOf, finalOf, projectStats,
+    checklistOf, checklistCounts, addChecklistItem, updateChecklistItem, deleteChecklistItem, templatesAll, projectFromTemplate, saveProjectTemplate, projectFromAssessment,
     tx, group, insertRow, updateRow, deleteRow, revert, canRevert, revertTip, listGroups, compactHistory, getSettings, setSettings,
     listCategories, createCategory, updateCategory, moveCategory, categoryUsage, deleteCategory,
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,

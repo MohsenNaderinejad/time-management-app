@@ -22,12 +22,14 @@
 <script defer src="../js/domain/ics.js"></script>
 <script defer src="../js/domain/academic.js"></script>
 <script defer src="../js/domain/swap.js"></script>
+<script defer src="../js/domain/projects.js"></script>
 <script defer src="fixtures/atu-1405.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
 <script defer src="../js/domain/changelog.js"></script>
 <script defer src="fixtures/rrule-golden.js"></script>
+<script defer src="../js/config.js"></script>
 <script defer src="../js/db/storage.js"></script>
 </head>
 <body>
@@ -669,6 +671,70 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(SW.freeSlots(60, { date: '2027-01-04', min: 0 }, 3, sctx(occs), 3), [{ date: '2027-01-04', start: 540, end: 600 }, { date: '2027-01-05', start: 420, end: 480 }, { date: '2027-01-06', start: 420, end: 480 }]);
     const ps = [ob('X', '2027-01-04', 540, 600), ob('same', '2027-01-04', 900, 960), ob('far', '2027-01-06', 540, 600), ob('long', '2027-01-04', 600, 720), ob('lk', '2027-01-04', 720, 780, { locked: 1 })];
     eq(SW.suggestPartners(ps[0], ['2027-01-04', '2027-01-06'], sctx(ps), 3).map((o) => o.key), ['same', 'far', 'long']);
+  });
+
+  // ---------- projects (10.3) ----------
+  const PJ = TB.projects;
+  test('projects: membership precedence (own beats task beats deadline)', () => {
+    const tp = new Map([[1, 10], [2, 20]]), dp = new Map([[5, 30]]);
+    eq(PJ.memberOf({ project_id: 99, task_id: 1, deadline_id: 5 }, tp, dp), 99);
+    eq(PJ.memberOf({ project_id: null, task_id: 2, deadline_id: 5 }, tp, dp), 20);
+    eq(PJ.memberOf({ project_id: null, task_id: 3, deadline_id: 5 }, tp, dp), 30);
+    eq(PJ.memberOf({ project_id: 10, task_id: 2 }, tp, dp), 10, 'linked to A, task in B: only A');
+    eq(PJ.memberOf({ project_id: null, task_id: null, deadline_id: null }, tp, dp), null);
+  });
+  test('projects: progress ratios in [0, 1]; estimates weight; checklists give partial credit', () => {
+    const none = new Map();
+    const t = (id, status, est) => ({ id, status, estimate_min: est });
+    eq(PJ.progress([], none, [], 0, null).value, null);
+    eq(PJ.progress([t(1, 'done'), t(2, 'open')], none, [], 0, null).value, 0.5);
+    eq(PJ.progress([t(1, 'done', 60), t(2, 'open', 180)], none, [], 0, null).value, 0.25);
+    eq(PJ.progress([t(1, 'open'), t(2, 'open')], new Map([[1, { done: 1, total: 4 }]]), [], 0, null).value, 0.125);
+    const ms = [{ status: 'done' }, { status: 'open' }, { status: 'submitted' }, { status: 'missed' }];
+    const p = PJ.progress([], none, ms, 300, 200);
+    eq([p.shown, p.milestone, p.effort], ['milestone', 0.5, 1]);
+    let seed = 3;
+    const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+    for (let i = 0; i < 200; i++) {
+      const ts = Array.from({ length: 1 + rnd(6) }, (_, k) => t(k, ['open', 'scheduled', 'done'][rnd(3)], rnd(3) ? 15 * (1 + rnd(8)) : null));
+      const it = new Map(ts.map((x) => [x.id, { done: rnd(3), total: 3 }]));
+      const v = PJ.progress(ts, it, [], rnd(600), 1 + rnd(600));
+      ok(v.task >= 0 && v.task <= 1 && v.effort >= 0 && v.effort <= 1, JSON.stringify(v));
+    }
+  });
+  test('projects: more done work never raises what is left; forecast', () => {
+    eq(PJ.remaining(600, 200, [], 60), 400);
+    ok(PJ.remaining(600, 260, [], 60) <= PJ.remaining(600, 200, [], 60));
+    eq(PJ.remaining(null, 0, [{ id: 1, estimate_min: 120 }, { id: 2 }], 60), 180);
+    eq(PJ.forecast(300, 0, '2027-01-01', '2027-02-01').state, 'none');
+    const f = PJ.forecast(280, 280, '2027-01-01', '2027-01-20'); // 10 min/day → 28 days
+    eq([f.state, f.eta, f.late], ['behind', '2027-01-29', 9]);
+    eq(PJ.forecast(280, 2800, '2027-01-01', '2027-01-20').state, 'on_pace');
+    eq(PJ.forecast(0, 0, '2027-01-01', null).state, 'finished');
+  });
+  test('projects: stalled, slugs, board columns, templates have one finish line', () => {
+    const a = { status: 'active' };
+    ok(PJ.stalled(a, '2026-12-01', null, '2027-01-01', 14));
+    ok(!PJ.stalled(a, '2026-12-25', null, '2027-01-01', 14));
+    ok(!PJ.stalled(a, null, '2027-01-05', '2027-01-01', 14));
+    ok(!PJ.stalled({ status: 'on_hold' }, null, null, '2027-01-01', 14));
+    ok(!PJ.stalled({ status: 'active', created_at: '2026-12-25T10:00:00' }, null, null, '2027-01-01', 14), 'new project');
+    eq([PJ.slugify('ICPC Regional Prep!'), PJ.slugify('سلام')], ['icpc-regional-prep', 'project']);
+    eq(['open', 'scheduled', 'done'].map((s) => PJ.column({ status: s })), ['todo', 'scheduled', 'done']);
+    ok(PJ.TEMPLATES.every((t) => t.milestones.filter((m) => m.final).length === 1));
+  });
+  test('quick-add: +project links blocks, tasks and milestones; +1 and C+ stay text', () => {
+    const projects = [{ id: 7, slug: 'compiler', title: 'Compiler', status: 'active', category_id: 3 }, { id: 8, slug: 'paper', title: 'Paper', status: 'active' },
+      { id: 9, slug: 'papyrus', title: 'Papyrus', status: 'done' }];
+    const b = P('Write intro +paper 9-11', { projects });
+    eq([b.kind, b.project_id, b.title], ['block', 8, 'Write intro']);
+    const t = P('Fix parser +compiler ~2h', { projects });
+    eq([t.kind, t.project_id, t.category_id], ['task', 7, 3]);
+    eq(P('Report draft {fri 23:59} +compiler', { projects }).project_id, 7);
+    eq(P('Grade C+ +1 more', { projects }).title, 'Grade C+ +1 more');
+    ok(!P('X +nope', { projects }).ok);
+    ok(/Ambiguous/.test(P('X +p', { projects: projects.concat([{ id: 10, slug: 'poster', title: 'Poster', status: 'active' }]) }).error));
+    eq(P('X +pap', { projects }).project_id, 8, 'done projects do not count');
   });
 
   // ---------- ics export ----------

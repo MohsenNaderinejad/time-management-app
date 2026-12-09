@@ -422,6 +422,8 @@
                     btn('Delete', del('class_meetings', m.id, 'meeting'))))),
                   btn('Add meeting', () => rowEditor('New meeting', { course_id: c.id, type: 'lecture', weekday: t.wkst, start_min: 600, end_min: 690, room: '', rotation_slot: null }, [['type', 'Type', TYPE_OPTS], ['weekday', 'Weekday', WD_OPTS], ['start_min', 'Start', 'time'], ['end_min', 'End', 'time'], ['room', 'Room', 'text']], (v) => R.saveAcademic('class_meetings', v)), null, 'plus'),
                   h('ul', { class: 'dl-work' }, as.map((a) => h('li', null, a.title + ' · ' + a.weight_pct + ' %' + (a.due_date ? ' · ' + D.label(a.due_date) + (a.due_min != null ? ' ' + D.fmtMin(a.due_min) : '') : ''), ' ',
+                    a.kind === 'project' && a.deadline_id && R.getDeadline(a.deadline_id) && !R.getDeadline(a.deadline_id).project_id
+                      ? btn('Create a project for this', () => { const id = act(() => R.projectFromAssessment(a.id)); if (id) { TB.undo.offer('Project created; its deadline is the finish line'); dlg.close(''); TB.projectsUI.open(id); } }, 'btn-ghost sv-mkproj', 'folder') : null,
                     btn('Edit', () => rowEditor('Edit assessment', Object.assign({}, a, { date: a.due_date }), [['kind', 'Kind', ASSESS_OPTS], ['title', 'Title', 'text'], ['weight_pct', 'Weight %', 'number'], ['date', 'Date', 'date'], ['due_min', 'Time', 'time'], ['duration_min', 'Minutes', 'number'], ['room', 'Room', 'text']], (v) => R.saveAssessment(v))),
                     btn('Delete', async () => {
                       const linked = a.deadline_id || a.block_id;

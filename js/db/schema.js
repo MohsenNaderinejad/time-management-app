@@ -297,6 +297,50 @@ CREATE INDEX idx_meetings_course ON class_meetings(course_id);
 CREATE INDEX idx_term_periods ON term_periods(term_id, start_date);
 `,
     },
+    {
+      version: 8,
+      // Projects (PROMPTv3 10.2) without goal_id (v2 goals were never built), plus task checklists whose items
+      // count toward a task's progress (the user's P1 extension). is_final needs project_id: enforced in repo.js.
+      up: `
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  slug TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('idea','planned','active','on_hold','done','dropped')),
+  status_at TEXT,
+  priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 4),
+  start_date TEXT,
+  effort_min INTEGER CHECK (effort_min IS NULL OR effort_min > 0),
+  color TEXT CHECK (color IS NULL OR color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]'),
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+  url TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+) STRICT;
+ALTER TABLE tasks            ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE blocks           ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE recurrence_rules ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE deadlines        ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE deadlines        ADD COLUMN is_final INTEGER NOT NULL DEFAULT 0 CHECK (is_final IN (0,1));
+ALTER TABLE tasks            ADD COLUMN milestone_id INTEGER REFERENCES deadlines(id) ON DELETE SET NULL;
+CREATE TABLE checklist_items (
+  id INTEGER PRIMARY KEY,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0,1)),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX idx_deadlines_final ON deadlines(project_id) WHERE is_final = 1;
+CREATE INDEX idx_tasks_project  ON tasks(project_id);
+CREATE INDEX idx_blocks_project ON blocks(project_id);
+CREATE INDEX idx_rules_project ON recurrence_rules(project_id);
+CREATE INDEX idx_deadlines_project ON deadlines(project_id);
+CREATE INDEX idx_checklist_task ON checklist_items(task_id, sort_order);
+`,
+    },
   ];
 
   const SETTINGS_DEFAULTS = {
@@ -322,6 +366,7 @@ CREATE INDEX idx_term_periods ON term_periods(term_id, start_date);
     plan_chunk_min: 30, plan_chunk_max: 120, plan_strategy: 'spread',
     weekend_days: [5], // shaded in the grid (8.4); Friday, Thursday optional
     swap_mode: 'auto', on_overlap: 'ask', bump_overflow: 'inbox', // swap and bump (9)
+    project_stall_days: 14, project_templates: [], // projects (10): stalled after this many idle days; saved templates
   };
 
   const SEED_CATEGORIES = [

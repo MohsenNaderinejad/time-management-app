@@ -292,3 +292,7 @@
 .class-type { flex: none; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 15px; background: color-mix(in srgb, var(--cat, var(--text-faint)) 28%, var(--surface)); }
 .month-cell.is-weekend:not(.is-today) { background-color: color-mix(in srgb, var(--surface-2) 45%, var(--surface)); }
 .month-band { margin-top: 2px; }
+
+/* Project stripe (10.4): 3 px in the project color inside the category border; dimming for "only this project". */
+.block.has-proj::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--proj, transparent); }
+.block.is-dimmed { opacity: .28; filter: saturate(.4); }

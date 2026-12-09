@@ -134,6 +134,7 @@
       notes: h('textarea', { class: 'textarea', id: 'bd-notes', rows: '3' }, v.notes),
       repeat: h('select', { class: 'select', id: 'bd-repeat' }),
       // One-off blocks only: a link set on one occurrence would be lost by a series edit.
+      project: h('select', { class: 'select', id: 'bd-project' }, TB.projectsUI.projectOptions(rule ? rule.project_id || null : v.project_id || null)),
       locked: h('input', { type: 'checkbox', id: 'bd-locked', checked: !!(rule ? rule.locked : v.locked) }),
       deadline: rule ? null : h('select', { class: 'select', id: 'bd-deadline' }, TB.deadlinesUI.deadlineOptions(v.deadline_id || null)),
     };
@@ -179,7 +180,8 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'bd-cat' }, 'Category'), f.cat),
             rule ? null : h('div', { class: 'field' }, h('label', { for: 'bd-repeat' }, 'Repeat'), f.repeat)),
-          f.deadline ? h('div', { class: 'field' }, h('label', { for: 'bd-deadline' }, 'Work for deadline'), f.deadline) : null,
+          h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'bd-project' }, 'Project'), f.project),
+            f.deadline ? h('div', { class: 'field' }, h('label', { for: 'bd-deadline' }, 'Work for deadline'), f.deadline) : null),
           rule ? h('p', { class: 'field-hint repeat-line' }, icon('repeat', 12), ' ', repeatText, ' ',
             h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-repeat-change', onclick: async () => {
               const r = await TB.repeatDialog.open({ date: occ.rule_date, rrule: (pattern || rule).rrule, count: (pattern || rule).count, until: (pattern || rule).until });
@@ -191,6 +193,7 @@
           h('div', { class: 'field' }, h('label', { for: 'bd-notes' }, 'Notes'), f.notes),
           err);
         form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
+        TB.projectsUI.linkCategory(f.project, f.cat);
         if (rule) repeatText.textContent = ruleText(rule);
         else {
           fillPresets();
@@ -218,7 +221,7 @@
           if (problem) { err.textContent = problem; return; }
           const vals = {
             title, date: f.date.value, start_min: start, end_min: end,
-            category_id: f.cat.value ? +f.cat.value : null, notes: f.notes.value,
+            category_id: f.cat.value ? +f.cat.value : null, notes: f.notes.value, project_id: f.project.value ? +f.project.value : null,
           };
           if (isNew && v.task_id) vals.task_id = v.task_id;
           const locked = f.locked.checked ? 1 : 0;
@@ -230,7 +233,7 @@
           const repeat = rule ? null : repeatValue();
           try {
             if (repeat) {
-              const ruleRow = { locked, title, category_id: vals.category_id, notes: vals.notes, rrule: repeat.rrule, count: repeat.count, until: repeat.until, start_min: start, end_min: end, dtstart: vals.date };
+              const ruleRow = { locked, project_id: vals.project_id, title, category_id: vals.category_id, notes: vals.notes, rrule: repeat.rrule, count: repeat.count, until: repeat.until, start_min: start, end_min: end, dtstart: vals.date };
               R.group({ kind: 'create', label: 'Added repeating "' + title + '"' }, () => {
                 R.createRule(ruleRow);
                 if (!isNew) R.deleteBlock(occ.id); // a one-off turned into a series

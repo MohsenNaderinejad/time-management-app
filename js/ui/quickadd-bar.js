@@ -17,6 +17,7 @@
       weekStart: s.week_start,
       workDays: s.work_days,
       deadlineTz: s.default_deadline_tz,
+      projects: TB.repo.listProjects(),
     };
   }
 
@@ -37,6 +38,7 @@
       if (r.deadline) parts.push(chip('for deadline ' + dlText(r.deadline), 'num'));
     }
     if (r.category) parts.push(chip(r.category.name, 'chip-cat', { '--cat': r.category.color }));
+    if (r.project) parts.push(chip((r.kind === 'deadline' ? 'Milestone of ' : '') + r.project.title, 'chip-cat', { '--cat': r.project.color }));
     parts.push(h('span', null, '“' + r.title + '”'));
     for (const w of r.warnings) parts.push(h('span', { class: 'warn' }, w));
     parts.push(h('span', { class: 'hint' }, 'Enter to add · Esc to clear'));
@@ -64,19 +66,19 @@
     try {
       let msg;
       if (r.kind === 'deadline') {
-        TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id, effort_min: r.effort_min || null }, r.deadline));
+        TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id, effort_min: r.effort_min || null, project_id: r.project_id }, r.project_id ? { kind: 'milestone' } : {}, r.deadline));
         msg = 'Added deadline';
       } else if (r.kind === 'task') {
-        TB.repo.createTask({ title: r.title, category_id: r.category_id, estimate_min: r.estimate_min || null, due_date: r.due_date || null });
+        TB.repo.createTask({ title: r.title, category_id: r.category_id, estimate_min: r.estimate_min || null, due_date: r.due_date || null, project_id: r.project_id });
         msg = 'Added to inbox';
       } else if (r.kind === 'block') {
-        const b = { date: r.date, start_min: r.start_min, end_min: r.end_min, title: r.title, category_id: r.category_id };
+        const b = { date: r.date, start_min: r.start_min, end_min: r.end_min, title: r.title, category_id: r.category_id, project_id: r.project_id };
         if (r.deadline) TB.repo.group({ kind: 'create', label: 'Added "' + r.title + '" and its deadline' }, () =>
-          TB.repo.createBlock(Object.assign(b, { deadline_id: TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id }, r.deadline)) })));
+          TB.repo.createBlock(Object.assign(b, { deadline_id: TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id, project_id: r.project_id }, r.deadline)) })));
         else TB.repo.createBlock(b);
         msg = 'Added ' + D.label(r.date) + ' ' + D.fmtMin(r.start_min);
       } else {
-        TB.repo.createRule({ title: r.title, category_id: r.category_id, rrule: r.rrule, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
+        TB.repo.createRule({ title: r.title, category_id: r.category_id, project_id: r.project_id, rrule: r.rrule, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
         msg = 'Added repeating block from ' + D.label(r.date);
       }
       input.value = '';

@@ -88,6 +88,8 @@
     const due = h('input', { class: 'input', id: 'te-due', type: 'date', value: t.due_date || '' });
     const prio = prioritySelect('te-prio', t.priority);
     const dl = h('select', { class: 'select', id: 'te-deadline' }, TB.deadlinesUI.deadlineOptions(t.deadline_id || null));
+    const proj = h('select', { class: 'select', id: 'te-project' }, TB.projectsUI.projectOptions(t.project_id || null));
+    TB.projectsUI.linkCategory(proj, cat);
     const notes = h('textarea', { class: 'textarea', id: 'te-notes', rows: '5' }, t.notes);
     const err = h('p', { class: 'field-error', role: 'alert' });
     return modal({
@@ -101,6 +103,7 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'te-est' }, 'Estimate (min)'), est),
             h('div', { class: 'field' }, h('label', { for: 'te-due' }, 'Due'), due)),
+          h('div', { class: 'field' }, h('label', { for: 'te-project' }, 'Project'), proj),
           h('div', { class: 'field' }, h('label', { for: 'te-deadline' }, 'Work for deadline'), dl, h('span', { class: 'field-hint' }, 'Its blocks count toward the deadline unless they name another one')),
           h('div', { class: 'field' }, h('label', { for: 'te-notes' }, 'Description'), notes),
           err);
@@ -110,7 +113,8 @@
           if (!title.value.trim()) { err.textContent = 'Title is required.'; return; }
           if (Number.isNaN(e2)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
           try {
-            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: TB.repo.materialize(dl.value) });
+            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: TB.repo.materialize(dl.value),
+              project_id: proj.value ? +proj.value : null, ...((proj.value ? +proj.value : null) !== (t.project_id || null) ? { milestone_id: null } : {}) });
             dlg.close('ok');
           } catch (ex) { err.textContent = ex.message; }
         });

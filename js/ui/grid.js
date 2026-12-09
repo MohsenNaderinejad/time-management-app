@@ -25,10 +25,11 @@
     const top = Math.max(o.start_min, g.dayStart), bottom = Math.min(o.end_min, g.dayEnd);
     const height = (bottom - top) * g.ppm;
     const overlap = lay && lay.overlapsWith.length;
-    const tip = o.title + '\n' + D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + (c ? ' · ' + c.name : '') +
+    const proj = o.source === 'class' ? null : TB.projectsUI.projectOf(o);
+    const tip = o.title + (proj ? ' · ' + proj.title : '') + '\n' + D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + (c ? ' · ' + c.name : '') +
       (o.notes ? '\n' + o.notes : '') + (overlap ? '\nOverlaps with: ' + lay.overlapsWith.join(', ') : '');
     return h('div', {
-      class: 'block' + (height < 36 ? ' is-short' : '') + (overlap ? ' is-overlap' : '') + (st.selected === o.key ? ' is-selected' : '') + (o.source === 'class' ? ' is-class' : ''),
+      class: 'block' + (height < 36 ? ' is-short' : '') + (overlap ? ' is-overlap' : '') + (st.selected === o.key ? ' is-selected' : '') + (o.source === 'class' ? ' is-class' : '') + (proj ? ' has-proj' : '') + (TB.projectsUI.dimmed(o) ? ' is-dimmed' : ''),
       'data-key': o.key,
       'data-status': o.status,
       tabindex: '0',
@@ -41,6 +42,7 @@
         '--x': lay ? lay.col / lay.cols : 0,
         '--w': lay ? 1 / lay.cols : 1,
         '--cat': c ? c.color : null,
+        '--proj': proj && proj.color ? proj.color : null,
       },
     },
     h('div', { class: 'block-handle top', 'data-handle': 'top' }),

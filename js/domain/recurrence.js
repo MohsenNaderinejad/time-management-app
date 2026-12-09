@@ -13,7 +13,7 @@
       key: 'b' + b.id, id: b.id, virtual: false,
       date: b.date, start_min: b.start_min, end_min: b.end_min,
       title: b.title, category_id: b.category_id, task_id: b.task_id, notes: b.notes, status: b.status,
-      rule_id: b.rule_id, rule_date: b.rule_date, locked: b.locked || 0, deadline_id: b.deadline_id || null, moved_count: b.moved_count || 0,
+      rule_id: b.rule_id, rule_date: b.rule_date, locked: b.locked || 0, deadline_id: b.deadline_id || null, moved_count: b.moved_count || 0, project_id: b.project_id || null,
     };
   }
 
@@ -39,7 +39,7 @@
           key: 'r' + r.id + ':' + d, id: null, virtual: true,
           date: d, start_min: r.start_min, end_min: r.end_min,
           title: r.title, category_id: r.category_id, task_id: null, notes: r.notes, status: 'planned',
-          rule_id: r.id, rule_date: d, locked: r.locked || 0,
+          rule_id: r.id, rule_date: d, locked: r.locked || 0, project_id: r.project_id || null,
         });
       }
     }
