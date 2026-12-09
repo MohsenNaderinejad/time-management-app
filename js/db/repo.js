@@ -144,6 +144,10 @@
     for (const r of S.all('SELECT key, value FROM settings', null, db)) {
       try { out[r.key] = JSON.parse(r.value); } catch (_) { /* keep default for a corrupt value */ }
     }
+    const D0 = TB.schema.SETTINGS_DEFAULTS;
+    const days = out.work_days;
+    if (!Array.isArray(days) || !days.length || days.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) out.work_days = D0.work_days;
+    if (TB.tz && !TB.tz.isValidZone(out.default_deadline_tz)) out.default_deadline_tz = D0.default_deadline_tz;
     return out;
   }
   function setSettings(patch) {
@@ -154,7 +158,7 @@
 
   // ---------- Categories ----------
   const listCategories = () => S.all('SELECT * FROM categories ORDER BY sort_order, id');
-  const CAT_REFS = ['blocks', 'tasks', 'recurrence_rules']; // tables with category_id, emptied explicitly on delete
+  const CAT_REFS = ['blocks', 'tasks', 'recurrence_rules', 'deadlines']; // tables with category_id, emptied explicitly on delete
   const q = (t) => '"' + t + '"';
 
   function slugify(name) {
@@ -410,11 +414,69 @@
     });
   }
 
+  // ---------- Deadlines (PROMPTv3 7) ----------
+  const DL = () => TB.deadlines;
+  const getDeadline = (id) => S.get('SELECT * FROM deadlines WHERE id = ?', [id]);
+  // Open and recently closed first by instant. shortcut: loads every deadline row; fine for hundreds, page it past ~5k.
+  const listDeadlines = () => S.all('SELECT * FROM deadlines ORDER BY due_ts, id');
+  // Deadlines whose instant falls within [a, b] on any clock (a day of margin each side); the caller places them locally.
+  const deadlinesInRange = (a, b) => S.all("SELECT * FROM deadlines WHERE status <> 'cancelled' AND due_ts BETWEEN ? AND ? ORDER BY due_ts",
+    [Date.parse(a + 'T00:00:00Z') - 2 * 864e5, Date.parse(b + 'T00:00:00Z') + 3 * 864e5]);
+  // Validates a full row and fills due_ts. Throws a readable error.
+  function deadlineRow(d) {
+    const r = Object.assign({}, d, { title: String(d.title || '').trim() });
+    if (!r.title) throw new Error('Title is required.');
+    if (!DL().KINDS.includes(r.kind)) throw new Error('Unknown kind ' + r.kind);
+    if (!TB.dates.isValid(r.due_date)) throw new Error('Pick a due date.');
+    if (r.due_min != null && !(Number.isInteger(r.due_min) && r.due_min >= 0 && r.due_min < 1440)) throw new Error('Bad due time.');
+    if (!TB.tz.isValidZone(r.tz)) throw new Error('Unknown time zone ' + r.tz);
+    if (!(Number.isInteger(r.priority) && r.priority >= 1 && r.priority <= 4)) throw new Error('Priority must be 1 to 4.');
+    if (r.effort_min != null && !(Number.isInteger(r.effort_min) && r.effort_min > 0)) throw new Error('Effort must be a positive number of minutes.');
+    r.due_ts = DL().instant(r);
+    return r;
+  }
+  function createDeadline(d) {
+    return group({ kind: 'create', label: 'Added deadline ' + q(String(d.title).trim()) }, () => {
+      const ts = now();
+      const tz = getSettings().default_deadline_tz;
+      return insertRow('deadlines', deadlineRow(Object.assign({ kind: 'other', tz, hardness: 'hard', informational: 0, priority: 2, status: 'open', notes: '', url: '', location: '', created_at: ts, updated_at: ts }, d)));
+    });
+  }
+  function updateDeadline(id, patch) {
+    const d = getDeadline(id);
+    const closing = patch.status && patch.status !== d.status;
+    const label = (closing ? 'Marked ' + patch.status + ' ' : 'Edited deadline ') + q(d.title);
+    group({ kind: 'edit', label }, () => {
+      const extra = closing ? { status_at: now() } : {};
+      updateRow('deadlines', id, Object.assign(deadlineRow(Object.assign({}, d, patch)), extra, { updated_at: now() }));
+    });
+  }
+  function deleteDeadline(id) {
+    const d = getDeadline(id);
+    group({ kind: 'delete', label: 'Deleted deadline ' + q(d.title) }, () => {
+      // Linked work keeps its history and loses the link; logged here so undo restores it (no silent SET NULL).
+      for (const t of ['blocks', 'tasks'])
+        for (const r of S.all('SELECT id FROM ' + t + ' WHERE deadline_id = ?', [id])) updateRow(t, r.id, { deadline_id: null });
+      for (const c of S.all('SELECT id FROM deadlines WHERE parent_id = ? OR series_id = ?', [id, id])) deleteRow('deadlines', c.id);
+      for (const x of S.all('SELECT id FROM deadline_extensions WHERE deadline_id = ?', [id])) deleteRow('deadline_extensions', x.id);
+      deleteRow('deadlines', id);
+    });
+  }
+  // due_ts is a cache of wall time + zone; a tz database update can move it. Writes (one group) only if something moved.
+  function recomputeDueTs() {
+    const moved = S.all('SELECT * FROM deadlines').filter((d) => d.due_ts !== DL().instant(d));
+    if (moved.length) group({ kind: 'edit', label: 'Updated deadline times for new time-zone rules' }, () => {
+      for (const d of moved) updateRow('deadlines', d.id, { due_ts: DL().instant(d) });
+    });
+    return moved.length;
+  }
+
   TB.repo = {
     tx, group, insertRow, updateRow, deleteRow, revert, canRevert, revertTip, listGroups, compactHistory, getSettings, setSettings,
     listCategories, createCategory, updateCategory, moveCategory, categoryUsage, deleteCategory,
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
+    getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs,
   };
 })();

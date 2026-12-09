@@ -13,6 +13,7 @@
     st.lastOccs = new Map(occs.map((o) => [o.key, o]));
     const byDate = new Map(dates.map((d) => [d, []]));
     for (const o of occs) if (byDate.has(o.date)) byDate.get(o.date).push(o);
+    const dls = TB.deadlinesUI.placed(dates[0], dates[dates.length - 1]);
 
     // Bars are scaled against the busiest day in view, so cells are comparable.
     let maxDay = 60;
@@ -30,7 +31,8 @@
       const cats = sums.get(d);
       const total = cats.reduce((t, c) => t + c.minutes, 0);
       const shown = cats.slice(0, MAX_BARS);
-      const label = D.label(d, { long: true }) + (total ? ', ' + D.fmtHours(total) + ' planned: ' + cats.map((c) => (st.cat(c.category_id) || { name: 'Uncategorized' }).name + ' ' + D.fmtHours(c.minutes)).join(', ') : ', nothing planned');
+      const dl = dls.filter((p) => p.date === d);
+      const label = D.label(d, { long: true }) + (dl.length ? ', ' + dl.length + (dl.length === 1 ? ' deadline: ' : ' deadlines: ') + dl.map((p) => p.d.title).join(', ') : '') + (total ? ', ' + D.fmtHours(total) + ' planned: ' + cats.map((c) => (st.cat(c.category_id) || { name: 'Uncategorized' }).name + ' ' + D.fmtHours(c.minutes)).join(', ') : ', nothing planned');
       grid.append(h('button', {
         type: 'button',
         class: 'month-cell' + (D.sameMonth(d, st.anchor) ? '' : ' is-out') + (d === today ? ' is-today' : ''),
@@ -47,7 +49,8 @@
           h('i', { style: { width: Math.max(8, (c.minutes / maxDay) * 100) + '%' } }),
           h('span', null, (cat ? cat.name : 'Uncategorized')));
       }),
-      cats.length > MAX_BARS ? h('span', { class: 'month-more' }, '+' + (cats.length - MAX_BARS)) : null));
+      cats.length > MAX_BARS ? h('span', { class: 'month-more' }, '+' + (cats.length - MAX_BARS)) : null,
+      TB.deadlinesUI.monthChips(dl)));
     }
     main.replaceChildren(h('div', { class: 'month' }, head, grid));
   }

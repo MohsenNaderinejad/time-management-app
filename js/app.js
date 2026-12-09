@@ -69,6 +69,8 @@
   TB.bus.on('storage:readonly', () => TB.toast.show({ text: 'Timebox is open in another tab. This tab is read-only.', ms: 864e5, action: { label: 'Use this tab instead', run: () => TB.storage.takeOver() } }));
   TB.bus.on('storage:newer', () => TB.toast.show({ text: 'Saved by a newer Timebox. Reload to update. Nothing here is saved until then.', ms: 864e5, action: { label: 'Reload', run: () => location.reload() } }));
   TB.bus.on('db:ready', () => {
+    // A tz database update can move deadline instants; due_ts is only a cache of wall time + zone.
+    if (!TB.storage.readOnly) try { TB.repo.recomputeDueTs(); } catch (e) { console.warn('due_ts recompute skipped:', e.message); }
     st.load(); mount();
     let warned = false;
     try { warned = localStorage.getItem('tb.tzwarned') === '1'; localStorage.setItem('tb.tzwarned', TB.tz.staleTzdata() ? '1' : '0'); } catch (_) { /* private mode: warn every launch */ }

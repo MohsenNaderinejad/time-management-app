@@ -1,0 +1,234 @@
+// Deadlines UI (PROMPTv3 7.9, core): the sidebar panel (Inbox · Deadlines), the deadline dialog, a detail sheet,
+// and the calendar pieces (all-day lane chips, timed markers, month chips). Countdowns are computed per render;
+// the live 1 Hz ticker comes with step 7.
+(function () {
+  'use strict';
+  const { h, icon, modal } = TB.dom;
+  const D = TB.dates;
+  const DL = TB.deadlines;
+  const TZ = TB.tz;
+  const R = TB.repo;
+  const st = TB.state;
+  const KIND_LABEL = { exam: 'Exam', quiz: 'Quiz', homework: 'Homework', project: 'Project', contest: 'Contest', application: 'Application', bill: 'Bill',
+    paperwork: 'Paperwork', renewal: 'Renewal', birthday: 'Birthday', event: 'Event', milestone: 'Milestone', other: 'Other' };
+  const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'], ['later', 'Later']];
+  const PRIO = ['', 'Highest', 'High', 'Normal', 'Low'];
+  let showClosed = false;
+
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const weekEnd = (today) => D.addDays(D.startOfWeek(today, st.settings.week_start), 6);
+
+  function act(fn) { try { fn(); } catch (e) { TB.app.fail(e); } }
+  function setStatus(d, status) {
+    act(() => {
+      R.updateDeadline(d.id, { status });
+      TB.undo.offer('"' + d.title + '" marked ' + status);
+    });
+  }
+  function showOnCalendar(d) {
+    st.setAnchor(DL.localDue(d, zone()).date);
+    if (TB.device.isPhone && document.getElementById('app').dataset.sidebar === 'open') TB.inbox.toggle();
+  }
+
+  // ---------- Panel ----------
+  function rowEl(d, now) {
+    const t = DL.tier(d, now);
+    const c = st.cat(d.category_id);
+    const btn = (label, ic, run, cls) => h('button', { type: 'button', class: 'btn btn-ghost btn-sm' + (ic ? ' btn-icon' : '') + (cls ? ' ' + cls : ''), 'aria-label': label + ': ' + d.title, title: label, onclick: run }, ic ? icon(ic) : label);
+    const open = DL.isOpen(d);
+    return h('li', { class: 'deadline', 'data-deadline-id': String(d.id), 'data-tier': t, style: { '--cat': c ? c.color : null } },
+      h('span', { class: 'dl-flag', 'aria-hidden': 'true' }, icon('flag', 14)),
+      h('div', { class: 'deadline-main', onclick: () => detail(d) },
+        h('div', { class: 'deadline-title' }, d.title),
+        h('div', { class: 'deadline-meta' },
+          h('span', null, KIND_LABEL[d.kind]),
+          h('span', { class: 'num' }, DL.dueText(d, zone())),
+          d.hardness === 'soft' && !d.informational ? h('span', null, 'soft') : null,
+          d.informational ? h('span', null, 'info') : null,
+          c ? h('span', null, c.name) : null),
+        h('span', { class: 'chip dl-chip num', 'data-tier': t }, DL.chip(d, now, zone()))),
+      h('div', { class: 'deadline-actions' },
+        t === 'overdue' ? [btn('Submitted late', null, () => setStatus(d, 'submitted')), btn('Mark missed', null, () => setStatus(d, 'missed'))]
+          : open ? btn('Mark done', 'check', () => setStatus(d, 'done')) : btn('Reopen', null, () => setStatus(d, 'open')),
+        btn('Show on calendar', 'calendar', () => showOnCalendar(d)),
+        btn('Edit', 'edit', () => openDialog(d))));
+  }
+
+  function panel() {
+    const now = Date.now();
+    const z = zone(), today = TZ.wallOf(now, z).date, we = weekEnd(today);
+    const all = R.listDeadlines();
+    const by = new Map([...GROUPS.map(([k]) => [k, []]), ['closed', []]]);
+    for (const d of all) by.get(DL.group(d, now, z, we)).push(d);
+    const closed = by.get('closed').sort((a, b) => b.due_ts - a.due_ts);
+    const openCount = all.length - closed.length;
+    const sections = GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) =>
+      h('section', { class: 'dl-group', 'aria-label': label },
+        h('h3', { class: 'inbox-section-title' + (k === 'overdue' ? ' is-overdue' : '') }, h('span', null, label + ' · ' + by.get(k).length)),
+        h('ul', null, by.get(k).map((d) => rowEl(d, now)))));
+    return [
+      h('div', { class: 'dl-toolbar' },
+        h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'dl-new', onclick: () => openDialog(null) }, icon('plus', 14), 'New deadline')),
+      openCount ? sections : h('p', { class: 'empty' }, 'Nothing due. Add exams, homework, bills and other dates that must not slip.'),
+      closed.length ? h('div', { class: 'inbox-section-title' },
+        h('span', null, 'Closed · ' + closed.length),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-expanded': String(showClosed), onclick: () => { showClosed = !showClosed; TB.inbox.render(); } }, showClosed ? 'Hide' : 'Show')) : null,
+      showClosed && closed.length ? h('ul', null, closed.map((d) => rowEl(d, now))) : null,
+    ];
+  }
+  const openCount = () => R.listDeadlines().filter(DL.isOpen).length;
+
+  // ---------- Detail (tap a marker or a row) ----------
+  function detail(d) {
+    d = R.getDeadline(d.id);
+    if (!d) return;
+    const now = Date.now(), t = DL.tier(d, now), x = DL.split(DL.instant(d) - now);
+    return modal({
+      title: d.title,
+      build(dlg) {
+        dlg.append(h('div', { class: 'dlg-body stack' },
+          h('p', { class: 'dl-countdown num', 'data-tier': t }, !DL.isOpen(d) ? DL.chip(d, now, zone()) : (x.overdue && !d.informational ? 'Overdue by ' : x.overdue ? 'Passed ' : '') + DL.full(DL.instant(d) - now)),
+          h('p', null, DL.dueText(d, zone())),
+          h('p', { class: 'field-hint' }, [KIND_LABEL[d.kind], d.informational ? 'informational' : d.hardness, PRIO[d.priority] + ' priority', d.effort_min ? '~' + D.fmtDuration(d.effort_min) : ''].filter(Boolean).join(' · ')),
+          d.location ? h('p', null, d.location) : null,
+          d.url ? h('p', null, h('a', { href: d.url, target: '_blank', rel: 'noopener' }, d.url)) : null,
+          d.notes ? h('p', { class: 'dl-notes' }, d.notes) : null),
+        h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); openDialog(d); } }, 'Edit'),
+          DL.isOpen(d) ? h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => { dlg.close(''); setStatus(d, 'done'); } }, 'Mark done')
+            : h('button', { type: 'button', class: 'btn btn-primary', autofocus: true, onclick: () => dlg.close('') }, 'Close')));
+      },
+    });
+  }
+
+  // ---------- Dialog ----------
+  function zoneOptions(cur) {
+    const list = [['Asia/Tehran', 'Tehran'], [TZ.AOE, 'AoE (Anywhere on Earth, UTC−12)'], ['UTC', 'UTC']];
+    const dev = zone();
+    if (!list.some(([v]) => v === dev)) list.push([dev, TZ.label(dev) + ' (this device)']);
+    for (const v of ['Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo'])
+      if (!list.some(([x]) => x === v)) list.push([v, TZ.label(v)]);
+    if (cur && !list.some(([v]) => v === cur)) list.push([cur, cur]);
+    list.push(['other', 'Other…']);
+    return list;
+  }
+
+  function openDialog(d, prefill) {
+    const isNew = !d;
+    const v = d || Object.assign({ title: '', kind: 'homework', due_date: st.anchor >= D.today() ? st.anchor : D.today(), due_min: 1439, tz: st.settings.default_deadline_tz,
+      hardness: 'hard', informational: 0, priority: 2, effort_min: null, category_id: null, url: '', location: '', notes: '' }, prefill);
+    const f = {
+      title: h('input', { class: 'input', id: 'dl-title', value: v.title, autofocus: true, maxlength: '200', autocomplete: 'off' }),
+      kind: h('select', { class: 'select', id: 'dl-kind' }, DL.KINDS.map((k) => h('option', { value: k, selected: k === v.kind }, KIND_LABEL[k]))),
+      date: h('input', { class: 'input', id: 'dl-date', type: 'date', value: v.due_date }),
+      time: h('input', { class: 'input', id: 'dl-time', type: 'time', step: '60', value: v.due_min == null ? '' : D.fmtMin(v.due_min) }),
+      tz: h('select', { class: 'select', id: 'dl-tz' }, zoneOptions(v.tz).map(([val, label]) => h('option', { value: val, selected: val === v.tz }, label))),
+      tzOther: h('input', { class: 'input', id: 'dl-tz-other', placeholder: 'e.g. Europe/Paris', hidden: true, autocomplete: 'off', 'aria-label': 'Time zone (IANA name)' }),
+      hard: h('select', { class: 'select', id: 'dl-hard' }, h('option', { value: 'hard', selected: v.hardness === 'hard' }, 'Hard (cannot slip)'), h('option', { value: 'soft', selected: v.hardness === 'soft' }, 'Soft (only warns)')),
+      info: h('input', { type: 'checkbox', id: 'dl-info', checked: !!v.informational }),
+      prio: h('select', { class: 'select', id: 'dl-prio' }, [1, 2, 3, 4].map((p) => h('option', { value: String(p), selected: p === v.priority }, PRIO[p]))),
+      effort: h('input', { class: 'input', id: 'dl-effort', type: 'number', min: '1', placeholder: 'minutes', value: v.effort_min || '' }),
+      cat: h('select', { class: 'select', id: 'dl-cat' }, h('option', { value: '' }, 'No category'),
+        st.activeCategories().map((c) => h('option', { value: String(c.id), selected: c.id === v.category_id }, c.name))),
+      url: h('input', { class: 'input', id: 'dl-url', type: 'url', value: v.url, placeholder: 'https://…' }),
+      location: h('input', { class: 'input', id: 'dl-loc', value: v.location }),
+      notes: h('textarea', { class: 'textarea', id: 'dl-notes', rows: '3' }, v.notes),
+    };
+    const dateHint = h('span', { class: 'field-hint', id: 'dl-date-hint', 'aria-live': 'polite' });
+    const zoneHint = h('span', { class: 'field-hint', id: 'dl-zone-hint', 'aria-live': 'polite' });
+    const err = h('p', { class: 'field-error', role: 'alert', id: 'dl-error' });
+
+    const tzValue = () => (f.tz.value === 'other' ? f.tzOther.value.trim() : f.tz.value);
+    const minOf = (s) => { const m = /^(\d{2}):(\d{2})$/.exec(s); return m ? +m[1] * 60 + +m[2] : null; };
+    function hints() {
+      f.tzOther.hidden = f.tz.value !== 'other';
+      const day = f.date.value;
+      if (D.isValid(day)) {
+        const same = R.listDeadlines().filter((x) => x.due_date === day && (!d || x.id !== d.id) && DL.isOpen(x)).length;
+        dateHint.textContent = D.alt(day) + (same ? ' · ' + same + (same === 1 ? ' deadline' : ' deadlines') + ' already due that day' : '');
+      } else dateHint.textContent = '';
+      const tz = tzValue();
+      if (D.isValid(day) && TZ.isValidZone(tz)) {
+        const tmp = { due_date: day, due_min: f.time.value ? minOf(f.time.value) : null, tz };
+        zoneHint.textContent = f.time.value ? (tz === zone() ? '' : 'Your time: ' + DL.dueText(tmp, zone()).split(' · ').pop()) : 'No time: due by the end of the day in this zone.';
+      } else zoneHint.textContent = tz && f.tz.value === 'other' ? 'Unknown zone. Use a name like Europe/Paris.' : '';
+    }
+    for (const el of [f.date, f.time, f.tz, f.tzOther]) { el.addEventListener('input', hints); el.addEventListener('change', hints); }
+
+    async function remove(dlg) {
+      if (!(await TB.dom.confirm('Delete deadline?', '"' + d.title + '" is deleted. Linked work keeps its history.', 'Delete', 'danger'))) return;
+      act(() => { R.deleteDeadline(d.id); dlg.close('deleted'); TB.undo.offer('Deleted deadline "' + d.title + '"'); });
+    }
+
+    return modal({
+      title: isNew ? 'New deadline' : 'Edit deadline',
+      build(dlg) {
+        const field = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint || null);
+        const form = h('form', { class: 'dlg-body stack', id: 'dl-form', novalidate: true },
+          field('dl-title', 'Title', f.title),
+          h('div', { class: 'row' }, field('dl-kind', 'Kind', f.kind), field('dl-prio', 'Priority', f.prio)),
+          h('div', { class: 'row' }, field('dl-date', 'Due date', f.date, dateHint), field('dl-time', 'Time (empty = all day)', f.time)),
+          h('div', { class: 'field' }, h('label', { for: 'dl-tz' }, 'Time zone'), f.tz, f.tzOther, zoneHint),
+          h('div', { class: 'row' }, field('dl-hard', 'Type', f.hard), field('dl-effort', 'Effort (min)', f.effort)),
+          h('label', { class: 'radio-row' }, f.info, 'Informational (an event or result day: countdown only, no effort)'),
+          field('dl-cat', 'Category', f.cat),
+          h('details', { class: 'repeat-advanced', open: !!(v.url || v.location || v.notes) }, h('summary', null, 'Link, place, notes'),
+            h('div', { class: 'stack' }, field('dl-url', 'Link', f.url), field('dl-loc', 'Location', f.location), field('dl-notes', 'Notes', f.notes))),
+          err);
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          err.textContent = '';
+          const effort = f.effort.value.trim() ? Math.round(+f.effort.value) : null;
+          if (effort !== null && !(effort > 0)) { err.textContent = 'Effort must be a positive number of minutes.'; return; }
+          const row = {
+            title: f.title.value, kind: f.kind.value, due_date: f.date.value, due_min: f.time.value ? minOf(f.time.value) : null, tz: tzValue(),
+            hardness: f.hard.value, informational: f.info.checked ? 1 : 0, priority: +f.prio.value, effort_min: effort,
+            category_id: f.cat.value ? +f.cat.value : null, url: f.url.value.trim(), location: f.location.value.trim(), notes: f.notes.value,
+          };
+          try {
+            if (isNew) {
+              R.createDeadline(row);
+              TB.toast.show({ text: 'Deadline added', action: { label: 'Show', run: () => showOnCalendar(row) } });
+            } else R.updateDeadline(d.id, row);
+            dlg.close('ok');
+          } catch (ex) { err.textContent = ex.message; }
+        });
+        dlg.append(form, h('div', { class: 'dlg-foot' },
+          isNew ? null : h('button', { type: 'button', class: 'btn btn-danger', onclick: () => remove(dlg) }, icon('trash', 14), 'Delete'),
+          h('span', { class: 'spacer' }),
+          h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
+          h('button', { type: 'submit', class: 'btn btn-primary', form: 'dl-form' }, isNew ? 'Add' : 'Save')));
+        hints();
+      },
+    });
+  }
+
+  // ---------- Calendar pieces ----------
+  // Deadlines placed on local dates in [a, b]: [{ d, date, min (null = all day), tier }].
+  function placed(a, b) {
+    const z = zone(), now = Date.now();
+    return R.deadlinesInRange(a, b).map((d) => { const l = DL.localDue(d, z); return { d, date: l.date, min: l.min, tier: DL.tier(d, now) }; })
+      .filter((p) => p.date >= a && p.date <= b);
+  }
+  const ariaOf = (p) => 'Deadline: ' + p.d.title + ', ' + DL.dueText(p.d, zone()) + ', ' + DL.chip(p.d, Date.now(), zone());
+  function chipEl(p) {
+    return h('button', { type: 'button', class: 'dl-allday', 'data-tier': p.tier, 'data-deadline-id': String(p.d.id), 'aria-label': ariaOf(p), title: ariaOf(p),
+      onclick: () => detail(p.d) }, icon('flag', 12), h('span', null, p.d.title));
+  }
+  // A thin tier-colored line at the local minute with a flag; clamped into the visible hours (the label keeps the real time).
+  function markerEl(p, g) {
+    const top = (Math.min(Math.max(p.min, g.dayStart), g.dayEnd - 1) - g.dayStart) * g.ppm;
+    return h('div', { class: 'dl-marker', 'data-tier': p.tier, style: { top: top + 'px' } },
+      h('button', { type: 'button', class: 'dl-marker-flag', 'data-deadline-id': String(p.d.id), 'aria-label': ariaOf(p), title: ariaOf(p),
+        onpointerdown: (e) => e.stopPropagation(), onclick: () => detail(p.d) },
+      icon('flag', 11), h('span', { class: 'num' }, D.fmtMin(p.min)), h('span', null, p.d.title)));
+  }
+  // Month: up to 2 flag chips, then +N.
+  function monthChips(list) {
+    if (!list.length) return null;
+    return h('div', { class: 'dl-month' }, list.slice(0, 2).map((p) => h('span', { class: 'dl-month-chip', 'data-tier': p.tier }, icon('flag', 10), h('span', null, p.d.title))),
+      list.length > 2 ? h('span', { class: 'month-more' }, '+' + (list.length - 2)) : null);
+  }
+
+  TB.deadlinesUI = { panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips };
+})();

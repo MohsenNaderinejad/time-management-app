@@ -157,10 +157,21 @@
       } catch (ex) { err.textContent = ex.message; }
     });
 
+    const dlCount = TB.deadlinesUI.openCount();
+    const tabBtn = (id, label, n, key) => h('button', { type: 'button', id: 'tab-' + id, 'aria-pressed': String(tab === id), title: label + ' (' + key + ')',
+      onclick: () => setTab(id) }, label, ' ', h('span', { class: 'faint num' }, String(n)));
+    const head = h('div', { class: 'sidebar-head' },
+      h('h2', { class: 'sr-only' }, tab === 'deadlines' ? 'Deadlines' : 'Inbox'),
+      h('div', { class: 'seg sidebar-tabs', role: 'group', 'aria-label': 'Sidebar' }, tabBtn('inbox', 'Inbox', open.length, 'i'), tabBtn('deadlines', 'Deadlines', dlCount, 'u')),
+      h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Hide sidebar', title: 'Hide (i)', onclick: toggle }, icon('x')));
+    root.setAttribute('aria-label', tab === 'deadlines' ? 'Deadlines' : 'Inbox');
+    if (tab === 'deadlines') {
+      root.replaceChildren(head, h('div', { class: 'sidebar-body' }, TB.deadlinesUI.panel()));
+      if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
+      return;
+    }
     root.replaceChildren(
-      h('div', { class: 'sidebar-head' },
-        h('h2', null, 'Inbox ', h('span', { class: 'faint num' }, String(open.length))),
-        h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Hide inbox', title: 'Hide inbox (i)', onclick: toggle }, icon('x'))),
+      head,
       h('div', { class: 'sidebar-body' },
         form,
         open.length ? h('ul', null, open.map(taskEl)) : h('p', { class: 'empty' }, 'Nothing here. Add a task, or type one in quick-add with no time.'),
@@ -171,13 +182,30 @@
     if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
   }
 
+  // Sidebar tab: 'inbox' | 'deadlines', remembered per device.
+  let tab = (() => { try { return localStorage.getItem('tb.sidebarTab') === 'deadlines' ? 'deadlines' : 'inbox'; } catch (_) { return 'inbox'; } })();
+  function setTab(t) {
+    tab = t;
+    try { localStorage.setItem('tb.sidebarTab', t); } catch (_) { /* private mode */ }
+    render();
+    const b = document.getElementById('tab-' + t);
+    if (b) b.focus();
+  }
+  // i / u: open the sidebar on that tab; the same key again hides it.
+  function show(t) {
+    const isOpen = document.getElementById('app').dataset.sidebar === 'open';
+    if (isOpen && tab === t) return toggle();
+    if (tab !== t) { tab = t; try { localStorage.setItem('tb.sidebarTab', t); } catch (_) { /* private mode */ } render(); }
+    if (!isOpen) toggle();
+  }
+
   function toggle() {
     const app = document.getElementById('app');
     const open = app.dataset.sidebar !== 'open';
     app.dataset.sidebar = open ? 'open' : 'closed';
     const b = document.getElementById('btn-inbox');
     if (b) b.setAttribute('aria-pressed', String(open));
-    if (open && !TB.device.isPhone) { const el = document.getElementById('inbox-title'); if (el) el.focus(); } // no surprise keyboard on phones
+    if (open && !TB.device.isPhone) { const el = document.getElementById(tab === 'deadlines' ? 'tab-deadlines' : 'inbox-title'); if (el) el.focus(); } // no surprise keyboard on phones
     else if (root.contains(document.activeElement) && b) b.focus();
   }
 
@@ -189,5 +217,5 @@
   });
   for (const evt of ['data:changed', 'db:replaced']) TB.bus.on(evt, () => requestAnimationFrame(render));
 
-  TB.inbox = { render, toggle, focusAdd: () => { if (document.getElementById('app').dataset.sidebar !== 'open') toggle(); else document.getElementById('inbox-title').focus(); } };
+  TB.inbox = { render, toggle, show, get tab() { return tab; }, focusAdd: () => { if (tab !== 'inbox') setTab('inbox'); if (document.getElementById('app').dataset.sidebar !== 'open') toggle(); else document.getElementById('inbox-title').focus(); } };
 })();

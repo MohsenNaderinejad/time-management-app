@@ -26,6 +26,8 @@
     if (!int(s.default_block_min) || s.default_block_min < 15 || s.default_block_min > 240 || s.default_block_min % s.slot_min) return 'Default block length must be 15–240 and a multiple of the slot (' + s.slot_min + ' min).';
     if (!int(s.pomodoro_work_min) || s.pomodoro_work_min < 5 || s.pomodoro_work_min > 90) return 'Focus length must be 5–90 minutes.';
     if (!int(s.pomodoro_break_min) || s.pomodoro_break_min < 1 || s.pomodoro_break_min > 30) return 'Break length must be 1–30 minutes.';
+    if (!Array.isArray(s.work_days) || !s.work_days.length || s.work_days.some((x) => !int(x) || x < 0 || x > 6)) return 'Pick at least one work day.';
+    if (!TB.tz.isValidZone(s.default_deadline_tz)) return 'Unknown time zone for deadlines.';
     return '';
   }
 
@@ -41,7 +43,14 @@
       default_block_min: num('set-default', s.default_block_min, 15, 240, 15),
       pomodoro_work_min: num('set-work', s.pomodoro_work_min, 5, 90),
       pomodoro_break_min: num('set-break', s.pomodoro_break_min, 1, 30),
+      default_deadline_tz: select('set-dltz', s.default_deadline_tz, [...new Set(['Asia/Tehran', TB.tz.AOE, 'UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, s.default_deadline_tz])]
+        .map((z) => [z, z === TB.tz.AOE ? 'AoE (UTC−12)' : TB.tz.label(z)])),
     };
+    // Work days: toggles in week order (what "every workday" and the workday preset mean).
+    const workBtns = [0, 1, 2, 3, 4, 5, 6].map((i) => (s.week_start + i) % 7).map((wd) => h('button', {
+      type: 'button', class: 'day-toggle', 'data-wd': String(wd), 'aria-label': D.DOW_LONG[wd], 'aria-pressed': String(s.work_days.includes(wd)),
+      onclick: (e) => e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')),
+    }, D.DOW_SHORT[wd].slice(0, 2)));
     // Theme previews immediately; Cancel puts it back.
     c.theme.addEventListener('change', () => { document.documentElement.dataset.theme = c.theme.value; });
     const err = h('p', { class: 'field-error', role: 'alert' });
@@ -75,7 +84,11 @@
             field('set-slot', 'Grid slot', c.slot_min, 'Dragging snaps to this'),
             field('set-default', 'Default block length (min)', c.default_block_min, 'Used for quick-add times and inbox tasks without an estimate'),
             field('set-work', 'Focus length (min)', c.pomodoro_work_min),
-            field('set-break', 'Break length (min)', c.pomodoro_break_min)),
+            field('set-break', 'Break length (min)', c.pomodoro_break_min),
+            field('set-dltz', 'Deadline time zone', c.default_deadline_tz, 'New deadlines start in this zone; each one can pick its own'),
+            h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-workdays-label' }, 'Work days'),
+              h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),
+              h('span', { class: 'field-hint' }, 'What "every workday" means'))),
           err,
           h('section', { class: 'settings-section' },
             h('h3', null, 'Data'),
@@ -115,7 +128,8 @@
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const next = {};
-          for (const k in c) next[k] = k === 'theme' || k === 'calendar' ? c[k].value : Number(c[k].value);
+          for (const k in c) next[k] = ['theme', 'calendar', 'default_deadline_tz'].includes(k) ? c[k].value : Number(c[k].value);
+          next.work_days = workBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => +b.dataset.wd);
           const problem = validate(next);
           if (problem) { err.textContent = problem; return; }
           try {

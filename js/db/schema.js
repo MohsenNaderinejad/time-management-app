@@ -182,6 +182,52 @@ CREATE INDEX idx_rules_range ON recurrence_rules(kind, dtstart, last_date);
 `);
       },
     },
+    {
+      version: 6,
+      // Deadlines (PROMPTv3 7.2). goal_id is left out: v2 goals were never built.
+      up: `
+CREATE TABLE deadlines (
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  kind TEXT NOT NULL DEFAULT 'other' CHECK (kind IN ('exam','quiz','homework','project','contest','application',
+       'bill','paperwork','renewal','birthday','event','milestone','other')),
+  due_date TEXT NOT NULL,
+  due_min INTEGER CHECK (due_min IS NULL OR due_min BETWEEN 0 AND 1439),
+  tz TEXT NOT NULL DEFAULT 'Asia/Tehran',
+  due_ts INTEGER,
+  hardness TEXT NOT NULL DEFAULT 'hard' CHECK (hardness IN ('hard','soft')),
+  informational INTEGER NOT NULL DEFAULT 0 CHECK (informational IN (0,1)),
+  priority INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 1 AND 4),
+  effort_min INTEGER CHECK (effort_min IS NULL OR effort_min > 0),
+  start_by TEXT, buffer_min INTEGER NOT NULL DEFAULT 0 CHECK (buffer_min >= 0),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','submitted','done','missed','extended','cancelled')),
+  status_at TEXT,
+  reminders TEXT NOT NULL DEFAULT '[]',
+  parent_id INTEGER REFERENCES deadlines(id) ON DELETE CASCADE,
+  rule_id INTEGER REFERENCES recurrence_rules(id) ON DELETE SET NULL,
+  series_id INTEGER REFERENCES deadlines(id) ON DELETE CASCADE,
+  series_date TEXT, series_through TEXT,
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  url TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  ext_uid TEXT UNIQUE,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  CHECK ((series_id IS NULL) = (series_date IS NULL)), CHECK (rule_id IS NULL OR series_id IS NULL),
+  CHECK (parent_id IS NULL OR parent_id <> id), CHECK (start_by IS NULL OR start_by <= due_date),
+  UNIQUE (series_id, series_date)
+) STRICT;
+CREATE TABLE deadline_extensions (id INTEGER PRIMARY KEY,
+  deadline_id INTEGER NOT NULL REFERENCES deadlines(id) ON DELETE CASCADE,
+  old_due_date TEXT NOT NULL, old_due_min INTEGER, old_tz TEXT NOT NULL,
+  new_due_date TEXT NOT NULL, new_due_min INTEGER, new_tz TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '', at TEXT NOT NULL) STRICT;
+ALTER TABLE blocks ADD COLUMN deadline_id INTEGER REFERENCES deadlines(id) ON DELETE SET NULL;
+ALTER TABLE tasks  ADD COLUMN deadline_id INTEGER REFERENCES deadlines(id) ON DELETE SET NULL;
+CREATE INDEX idx_deadlines_due ON deadlines(status, due_ts);
+CREATE INDEX idx_deadlines_parent ON deadlines(parent_id);
+CREATE INDEX idx_deadlines_series ON deadlines(series_id, series_date);
+CREATE INDEX idx_blocks_deadline ON blocks(deadline_id);
+CREATE INDEX idx_tasks_deadline ON tasks(deadline_id);
+`,
+    },
   ];
 
   const SETTINGS_DEFAULTS = {
@@ -196,6 +242,7 @@ CREATE INDEX idx_rules_range ON recurrence_rules(kind, dtstart, last_date);
     last_view: 'week',
     calendar: 'gregorian', // main calendar: 'gregorian' | 'persian' (the other one is shown small)
     work_days: [6, 0, 1, 2, 3], // Sat–Wed: what 'every workday' means
+    default_deadline_tz: 'Asia/Tehran',
   };
 
   const SEED_CATEGORIES = [

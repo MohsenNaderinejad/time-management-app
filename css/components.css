@@ -382,3 +382,43 @@ kbd, .kbd {
 .repeat-next { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--fs-13); font-variant-numeric: tabular-nums; }
 .repeat-next li { display: flex; justify-content: space-between; gap: var(--space-3); }
 .repeat-line { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+
+/* ---------- Deadlines (ui/deadlines.js) ---------- */
+/* Tier → one color; text stays --text on a tint so contrast holds in both themes. Words carry the meaning too. */
+[data-tier] { --tier: var(--text-faint); }
+[data-tier="upcoming"] { --tier: var(--accent); }
+[data-tier="soon"] { --tier: var(--warning); }
+[data-tier="critical"], [data-tier="overdue"] { --tier: var(--danger); }
+.sidebar-tabs { flex: 1; margin-right: var(--space-2); }
+.sidebar-tabs button { flex: 1; }
+.dl-toolbar { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+.inbox-section-title.is-overdue { color: var(--danger); }
+.dl-group h3 { margin-top: var(--space-3); }
+.deadline {
+  position: relative; display: flex; align-items: flex-start; gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); margin-bottom: var(--space-1);
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: var(--block-border-w) solid var(--cat, var(--border-strong));
+  border-radius: var(--radius-md); box-shadow: var(--shadow-paper);
+}
+.deadline[data-tier="closed"] .deadline-title, .deadline[data-tier="past"] .deadline-title { color: var(--text-muted); text-decoration: line-through; }
+.dl-flag { color: var(--tier); margin-top: 2px; display: inline-flex; }
+.deadline-main { flex: 1; min-width: 0; cursor: pointer; }
+.deadline-title { font-size: var(--fs-13); font-weight: 600; overflow-wrap: anywhere; }
+.deadline-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 2px 0 var(--space-1); font-size: var(--fs-12); color: var(--text-muted); }
+.dl-chip { height: 20px; padding: 0 8px; color: var(--text); background: color-mix(in srgb, var(--tier) 16%, var(--surface)); }
+.dl-chip[data-tier="overdue"] { background: var(--danger); color: var(--on-danger); font-weight: 600; }
+.deadline-actions {
+  position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; padding: 2px;
+  border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-1);
+  opacity: 0; pointer-events: none; transition: opacity var(--transition);
+}
+.deadline:hover .deadline-actions, .deadline:focus-within .deadline-actions { opacity: 1; pointer-events: auto; }
+/* Touch: no hover, so the actions sit in a row under the text. */
+@media (pointer: coarse) {
+  .deadline { flex-wrap: wrap; }
+  .deadline-actions { position: static; flex-basis: 100%; justify-content: flex-end; opacity: 1; pointer-events: auto; box-shadow: none; background: none; }
+  .deadline-actions .btn { min-height: 44px; min-width: 44px; }
+}
+.dl-countdown { font: 600 var(--fs-24)/1.2 var(--font-serif); color: var(--tier); }
+.dl-notes { white-space: pre-line; }

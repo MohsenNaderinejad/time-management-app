@@ -6,7 +6,7 @@
 
   const HELP = [
     [['d'], 'Day view'], [['w'], 'Week view'], [['m'], 'Month view'], [['t'], 'Jump to today'],
-    [['←', '→'], 'Previous / next period'], [['n'], 'Quick-add'], [['i'], 'Toggle inbox'], [['s'], 'Weekly stats'],
+    [['←', '→'], 'Previous / next period'], [['n'], 'Quick-add'], [['i'], 'Toggle inbox'], [['u'], 'Toggle deadlines'], [['s'], 'Weekly stats'],
     [[','], 'Settings'], [['f'], 'Start / stop focus timer'], [['?'], 'This help'], [['Enter'], 'Edit selected block'],
     [['x'], 'Toggle selected done / planned'], [['Del'], 'Delete selected (undoable)'], [['Ctrl', 'Z'], 'Undo'], [['Ctrl', 'Shift', 'Z'], 'Redo (also Ctrl+Y)'],
     [['Alt', '↑/↓'], 'Move selected one slot'], [['Alt', 'Shift', '↑/↓'], 'Resize selected end'], [['Alt', '←/→'], 'Move selected a day (week)'],
@@ -77,7 +77,8 @@
       case 'ArrowLeft': if (occ) handled = false; else st.shift(-1); break;
       case 'ArrowRight': if (occ) handled = false; else st.shift(1); break;
       case 'n': if (TB.quickaddBar) TB.quickaddBar.focus(); break;
-      case 'i': TB.inbox.toggle(); break;
+      case 'i': TB.inbox.show('inbox'); break;
+      case 'u': TB.inbox.show('deadlines'); break;
       case 's': if (TB.statsView) TB.statsView.open(); break;
       case ',': TB.settingsPanel.open(); break;
       case 'f': if (TB.focus) TB.focus.toggle(); break;

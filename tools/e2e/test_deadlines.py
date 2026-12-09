@@ -1,0 +1,147 @@
+"""Deadlines core (PROMPTv3 7, P0): the dialog with zones (AoE), panel groups and actions, markers, the all-day lane,
+month chips, delete with links + undo, due_ts recompute, settings, and the phone layout."""
+import json, time
+from common import Checks, boot, shot
+
+T = Checks("deadlines")
+c = boot()
+J = c.js
+JS = lambda expr: json.loads(J(f"JSON.stringify({expr})"))
+today = J("TB.dates.today()")
+add = lambda n: J(f"TB.dates.addDays('{today}', {n})")
+row = lambda title: JS(f"TB.sqlite.get('SELECT * FROM deadlines WHERE title = ?', [{json.dumps(title)}])")
+
+
+def key(k):
+    J(f"document.body.focus(); document.dispatchEvent(new KeyboardEvent('keydown', {{key: '{k}', bubbles: true}}))")
+    time.sleep(0.25)
+
+
+def set_val(sel, v, ev='input'):
+    J(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); e.value = {json.dumps(v)}; e.dispatchEvent(new Event('{ev}', {{bubbles: true}})); }})()")
+
+
+# ---- u opens the Deadlines tab; empty state ----
+key('u')
+T.check('u: sidebar shows the Deadlines tab', J("document.getElementById('tab-deadlines').getAttribute('aria-pressed')") == 'true'
+        and J("document.getElementById('app').dataset.sidebar") == 'open')
+T.check('empty state', 'Nothing due' in J("document.getElementById('inbox').textContent"))
+
+# ---- dialog: AoE homework, 23:59, three days out ----
+J("document.getElementById('dl-new').click()")
+c.wait("document.getElementById('dl-form')", 3)
+set_val('#dl-title', 'Algo HW3')
+set_val('#dl-date', add(3), 'change')
+set_val('#dl-time', '23:59', 'change')
+set_val('#dl-tz', J("TB.tz.AOE"), 'change')
+set_val('#dl-effort', '240')
+time.sleep(0.1)
+T.check('zone hint shows your local time for AoE', 'Your time' in J("document.getElementById('dl-zone-hint').textContent") or J("Intl.DateTimeFormat().resolvedOptions().timeZone") == 'Etc/GMT+12',
+        J("document.getElementById('dl-zone-hint').textContent"))
+shot(c, 'v3-deadline-dialog.png')
+J("document.getElementById('dl-form').requestSubmit()"); time.sleep(0.4)
+r = row('Algo HW3')
+T.check('saved with wall time + zone and cached instant', r and r['due_min'] == 1439 and r['tz'] == 'Etc/GMT+12' and r['effort_min'] == 240
+        and r['due_ts'] == J(f"TB.tz.instantOf('{add(3)}', 1439, 'Etc/GMT+12')"), r)
+txt = J("document.querySelector('.deadline[data-deadline-id] .deadline-meta').textContent")
+T.check('panel row shows the AoE date and time first', (J(f"TB.dates.label('{add(3)}')") + ' 23:59 AoE') in txt, txt)
+T.check('chip is "3 days left" or close (calendar days)', 'days left' in J("document.querySelector('.deadline .dl-chip').textContent"), J("document.querySelector('.deadline .dl-chip').textContent"))
+
+# second deadline on the same day: the hint counts the first
+J("document.getElementById('dl-new').click()"); c.wait("document.getElementById('dl-form')", 3)
+set_val('#dl-date', add(3), 'change'); time.sleep(0.1)
+T.check('date hint: 1 deadline already due that day', '1 deadline already due that day' in J("document.getElementById('dl-date-hint').textContent"), J("document.getElementById('dl-date-hint').textContent"))
+set_val('#dl-tz', 'other', 'change'); set_val('#dl-tz-other', 'Mars/Olympus')
+set_val('#dl-title', 'Bad zone')
+J("document.getElementById('dl-form').requestSubmit()"); time.sleep(0.2)
+T.check('unknown zone is refused with a message', 'Unknown time zone' in J("document.getElementById('dl-error').textContent") and row('Bad zone') is None)
+J("document.querySelectorAll('dialog[open]').forEach((d) => d.close(''))"); time.sleep(0.3)
+
+# ---- the calendar: timed marker at the local minute, all-day lane, month chips ----
+J("""TB.repo.createDeadline({title: 'Rent', kind: 'bill', due_date: TB.dates.addDays(TB.dates.today(), 1), due_min: null, tz: 'Asia/Tehran'});
+     TB.repo.createDeadline({title: 'Contest', kind: 'contest', due_date: TB.dates.addDays(TB.dates.today(), 1), due_min: 14 * 60, tz: Intl.DateTimeFormat().resolvedOptions().timeZone});""")
+J(f"TB.state.setView('week'); TB.state.setAnchor('{add(1)}')"); time.sleep(0.4)
+T.check('all-day lane shows the all-day deadline', J("[...document.querySelectorAll('.cal-allday .dl-allday')].some((b) => b.textContent.includes('Rent'))"))
+mk = JS(f"""(() => {{ const b = [...document.querySelectorAll('.dl-marker-flag')].find((x) => x.textContent.includes('Contest')); if (!b) return null;
+  return {{ col: b.closest('.cal-col').dataset.date, top: parseFloat(b.parentElement.style.top), want: (14 * 60 - TB.grid.geometry().dayStart) * TB.grid.geometry().ppm }}; }})()""")
+T.check('timed marker sits in its local day column at its minute', mk and mk['col'] == add(1) and abs(mk['top'] - mk['want']) < 1, mk)
+n_blocks = J("TB.repo.countBlocks()")
+J("""(() => { const b = [...document.querySelectorAll('.dl-marker-flag')].find((x) => x.textContent.includes('Contest'));
+  const r = b.getBoundingClientRect(), o = {bubbles: true, clientX: r.x + 5, clientY: r.y + 5, pointerId: 1, button: 0, pointerType: 'mouse'};
+  b.dispatchEvent(new PointerEvent('pointerdown', o)); document.dispatchEvent(new PointerEvent('pointerup', o)); b.click(); })()""")
+time.sleep(0.3)
+T.check('clicking a marker opens its countdown, no block is created', J("!!document.querySelector('dialog[open] .dl-countdown')") and J("TB.repo.countBlocks()") == n_blocks)
+shot(c, 'v3-deadline-detail.png')
+J("document.querySelectorAll('dialog[open]').forEach((d) => d.close(''))"); time.sleep(0.2)
+shot(c, 'v3-deadlines-week.png')
+J("TB.state.setView('month')"); time.sleep(0.4)
+chips = J(f"(() => {{ const cell = [...document.querySelectorAll('.month-cell')].find((x) => x.querySelector('.dl-month')); return cell ? cell.querySelectorAll('.dl-month-chip').length : 0; }})()")
+T.check('month view shows flag chips', chips == 2, chips)
+J("""for (let i = 0; i < 2; i++) TB.repo.createDeadline({title: 'Extra ' + i, due_date: TB.dates.addDays(TB.dates.today(), 1), due_min: 600 + i, tz: 'UTC'});""")
+time.sleep(0.4)
+T.check('month: max 2 chips, then +N', J("[...document.querySelectorAll('.dl-month')].some((m) => m.querySelectorAll('.dl-month-chip').length === 2 && /\\+2/.test(m.textContent))"))
+shot(c, 'v3-deadlines-month.png')
+J("TB.state.setView('week')"); time.sleep(0.3)
+
+# ---- overdue: Submitted late / Mark missed; undo ----
+J(f"TB.repo.createDeadline({{title: 'Old form', kind: 'paperwork', due_date: '{add(-2)}', due_min: 600, tz: 'UTC'}})")
+time.sleep(0.3)
+T.check('overdue group lists it with late actions', J("""(() => { const li = [...document.querySelectorAll('.deadline')].find((x) => x.textContent.includes('Old form'));
+  return !!li && li.dataset.tier === 'overdue' && li.closest('section').getAttribute('aria-label') === 'Overdue' && /overdue by/.test(li.textContent); })()"""))
+J("[...document.querySelectorAll('.deadline')].find((x) => x.textContent.includes('Old form')).querySelector('[aria-label^=\"Mark missed\"]').click()")
+time.sleep(0.3)
+T.check('Mark missed closes it (never automatic)', row('Old form')['status'] == 'missed' and row('Old form')['status_at'])
+J("TB.toast.runUndo()"); time.sleep(0.3)
+T.check('undo reopens it', row('Old form')['status'] == 'open')
+
+# ---- delete with links: block + task lose the link, one undo restores everything ----
+did = row('Algo HW3')['id']
+J(f"TB.repo.createBlock({{date: '{today}', start_min: 600, end_min: 660, title: 'HW3 work', deadline_id: {did}}}); TB.repo.createTask({{title: 'HW3 q2', deadline_id: {did}}})")
+J(f"TB.repo.deleteDeadline({did})")
+T.check('delete unlinks block and task explicitly', row('Algo HW3') is None and J(f"TB.sqlite.get('SELECT count(*) AS n FROM blocks WHERE deadline_id = {did}').n + TB.sqlite.get('SELECT count(*) AS n FROM tasks WHERE deadline_id = {did}').n") == 0)
+J("TB.undo.undo()"); time.sleep(0.2)
+T.check('undo restores the deadline and both links', row('Algo HW3') and J(f"TB.sqlite.get('SELECT count(*) AS n FROM blocks WHERE deadline_id = {did}').n + TB.sqlite.get('SELECT count(*) AS n FROM tasks WHERE deadline_id = {did}').n") == 2)
+
+# ---- due_ts cache: recomputed only when it is wrong ----
+J(f"TB.repo.group({{kind: 'edit', label: 'corrupt'}}, () => TB.repo.updateRow('deadlines', {did}, {{due_ts: 1}}))")
+ng = J("TB.sqlite.get('SELECT count(*) AS n FROM change_groups').n")
+T.check('recompute fixes a stale instant in one group', J("TB.repo.recomputeDueTs()") == 1 and row('Algo HW3')['due_ts'] == J(f"TB.tz.instantOf('{add(3)}', 1439, 'Etc/GMT+12')")
+        and J("TB.sqlite.get('SELECT count(*) AS n FROM change_groups').n") == ng + 1)
+T.check('recompute with nothing stale writes nothing', J("TB.repo.recomputeDueTs()") == 0 and J("TB.sqlite.get('SELECT count(*) AS n FROM change_groups').n") == ng + 1)
+
+# ---- settings: default zone, work days ----
+J("TB.repo.setSettings({default_deadline_tz: 'UTC'})"); time.sleep(0.2)
+J("void TB.deadlinesUI.openDialog(null)"); c.wait("document.getElementById('dl-tz')", 3)
+T.check('new deadlines start in the default zone', J("document.getElementById('dl-tz').value") == 'UTC')
+J("document.querySelectorAll('dialog[open]').forEach((d) => d.close(''))"); time.sleep(0.2)
+J("TB.repo.setSettings({default_deadline_tz: 'Not/AZone', work_days: []})")
+T.check('bad stored values fall back on load', J("TB.repo.getSettings().default_deadline_tz") == 'Asia/Tehran' and JS("TB.repo.getSettings().work_days") == [6, 0, 1, 2, 3])
+J("TB.repo.setSettings({default_deadline_tz: 'Asia/Tehran', work_days: [6, 0, 1, 2, 3]})")
+
+# ---- keys: i goes back to the inbox, u twice hides ----
+key('i'); T.check('i: Inbox tab', J("document.getElementById('tab-inbox').getAttribute('aria-pressed')") == 'true')
+key('u'); key('u'); T.check('u again hides the sidebar', J("document.getElementById('app').dataset.sidebar") == 'closed')
+key('u')
+shot(c, 'v3-deadlines-panel.png')
+c.drain()
+T.check('desktop: console has no errors or warnings', not c.console_errors(), c.console_errors())
+c.close()
+
+# ---- phone: segments in the inbox screen, actions visible without hover, detail is a sheet ----
+p = boot(width=390, height=844)
+p.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=3, mobile=True)
+p.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+time.sleep(1.6)
+p.goto(p.js("location.href"))
+p.wait("!document.getElementById('app').hidden", 10)
+p.js("TB.repo.createDeadline({title: 'OS exam', kind: 'exam', due_date: TB.dates.addDays(TB.dates.today(), 2), due_min: 540, tz: 'Asia/Tehran'})")
+p.js("document.getElementById('nav-inbox').click()"); time.sleep(0.3)
+p.js("document.getElementById('tab-deadlines').click()"); time.sleep(0.3)
+T.check('phone: Deadlines segment in the Inbox screen', p.js("!!document.querySelector('.deadline')"))
+T.check('phone: row actions are visible and 44 px tall', p.js("(() => { const b = document.querySelector('.deadline-actions button'); const r = b.getBoundingClientRect(); return getComputedStyle(b.parentElement).opacity === '1' && r.height >= 44; })()"))
+T.check('phone: no horizontal scroll', p.js("document.documentElement.scrollWidth <= innerWidth"))
+shot(p, 'v3-deadlines-phone.png')
+p.js("document.querySelector('.deadline-main').click()"); time.sleep(0.4)
+T.check('phone: detail is a bottom sheet', p.js("document.querySelector('dialog[open]').classList.contains('sheet')"))
+shot(p, 'v3-deadline-detail-phone.png')
+T.finish(p)

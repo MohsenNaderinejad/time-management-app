@@ -38,6 +38,7 @@
   // 24x24 stroke icons (Lucide-style geometry), drawn with currentColor.
   const ICONS = {
     left: '<path d="m15 18-6-6 6-6"/>',
+    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',

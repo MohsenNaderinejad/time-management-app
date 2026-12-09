@@ -17,6 +17,7 @@
 <script defer src="../js/domain/nlrepeat.js"></script>
 <script defer src="../js/domain/recurrence.js"></script>
 <script defer src="legacy/recurrence-v1.js"></script>
+<script defer src="../js/domain/deadlines.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
@@ -320,6 +321,60 @@ window.addEventListener('DOMContentLoaded', () => {
     ok(/Only one repeat/.test(P('a 9am every day *daily').error));
     ok(/for tasks/.test(P('a 9am every! week').error));
     eq(P('Task @fri').due_date, '2026-12-04');
+  });
+
+  // ---------- deadlines ----------
+  const DLN = TB.deadlines;
+  const dl = (o) => Object.assign({ title: 'x', kind: 'homework', due_date: '2027-05-15', due_min: 1439, tz: TB.tz.AOE, status: 'open', informational: 0 }, o);
+  test('deadlines: 7.3 worked check: May 15 23:59 AoE = May 16 11:59 UTC = 15:29 Tehran; r = 2d 1h 59m 0s', () => {
+    const T = DLN.instant(dl());
+    eq(T, Date.UTC(2027, 4, 16, 11, 59));
+    eq(TB.tz.wallOf(T, 'Asia/Tehran'), { date: '2027-05-16', min: 15 * 60 + 29 });
+    const x = DLN.split(T - Date.UTC(2027, 4, 14, 10, 0));
+    eq([x.d, x.h, x.m, x.s, x.overdue], [2, 1, 59, 0, false]);
+    eq(DLN.full(T - Date.UTC(2027, 4, 14, 10, 0)), '2d 01h 59m 00s');
+    eq(DLN.dueText(dl(), 'Asia/Tehran'), 'Sat 15 May 23:59 AoE · Sun 16 May 15:29 Tehran');
+    eq(DLN.dueText(dl({ tz: 'Asia/Tehran', due_min: 600 }), 'Asia/Tehran'), 'Sat 15 May · 10:00');
+    eq(DLN.dueText(dl({ due_min: null }), 'Asia/Tehran'), 'Sat 15 May · all day');
+  });
+  test('deadlines: all-day ends at the midnight after the day, in its zone', () => {
+    eq(DLN.instant(dl({ due_min: null, tz: 'Asia/Tehran', due_date: '2027-01-05' })), Date.UTC(2027, 0, 5, 20, 30));
+  });
+  test('deadlines: decomposition fields in range and exact (2000 random r), 0d 0h 0m 0s at T', () => {
+    let seed = 5;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 2000; i++) {
+      const r = Math.round((rnd() - 0.5) * 400 * 864e5);
+      const x = DLN.split(r), s = Math.floor(Math.abs(r) / 1000);
+      ok(x.h >= 0 && x.h < 24 && x.m >= 0 && x.m < 60 && x.s >= 0 && x.s < 60, 'range ' + r);
+      eq(86400 * x.d + 3600 * x.h + 60 * x.m + x.s, s);
+      eq(x.overdue, r <= 0);
+    }
+    eq(DLN.full(0), '0d 00h 00m 00s'); ok(DLN.split(0).overdue);
+    eq(DLN.full(999), '0d 00h 00m 00s'); // floors: never more time than is left
+  });
+  test('deadlines: 7.4 tiers are half-open at 7 d, 72 h, 24 h, 0', () => {
+    const d = dl({ due_min: 600, tz: 'UTC', due_date: '2027-01-10' }), T = DLN.instant(d), H = 36e5;
+    const at = (r) => DLN.tier(d, T - r);
+    eq([at(7 * 24 * H), at(7 * 24 * H - 1), at(72 * H), at(72 * H - 1), at(24 * H), at(24 * H - 1), at(1), at(0), at(-1)],
+      ['later', 'upcoming', 'upcoming', 'soon', 'soon', 'critical', 'critical', 'overdue', 'overdue']);
+    eq(DLN.tier(Object.assign({}, d, { status: 'submitted' }), T + H), 'closed');
+    eq(DLN.tier(Object.assign({}, d, { status: 'extended' }), T - H), 'critical');
+    eq(DLN.tier(Object.assign({}, d, { informational: 1 }), T + H), 'past');
+  });
+  test('deadlines: chip text by distance; all-day says "due today"; groups by local date', () => {
+    const d = dl({ due_min: 600, tz: 'UTC', due_date: '2027-01-20' }), T = DLN.instant(d), H = 36e5, M = 6e4;
+    eq(DLN.chip(d, T - 12 * 24 * H, 'UTC'), 'Wed 20 Jan · 12 days');
+    eq(DLN.chip(d, T - 3 * 24 * H, 'UTC'), '3 days left');
+    eq(DLN.chip(d, T - (31 * H + 5 * M), 'UTC'), '31h 05m');
+    eq(DLN.chip(d, T - (42 * M + 17000), 'UTC'), '42:17');
+    eq(DLN.chip(d, T + 2 * H + 5 * M, 'UTC'), 'overdue by 2h 05m');
+    eq(DLN.chip(dl({ due_min: null, tz: 'UTC', due_date: '2027-01-20' }), Date.UTC(2027, 0, 20, 8), 'UTC'), 'due today');
+    eq(DLN.chip(dl({ due_min: null, tz: 'UTC', due_date: '2027-01-21' }), Date.UTC(2027, 0, 20, 23), 'UTC'), 'due tomorrow');
+    const now = Date.UTC(2027, 0, 18, 12);  // Monday
+    const g = (date, min) => DLN.group(dl({ due_date: date, due_min: min, tz: 'UTC' }), now, 'UTC', '2027-01-24');
+    eq([g('2027-01-18', 1000), g('2027-01-18', 60), g('2027-01-19', 60), g('2027-01-24', 60), g('2027-01-25', 60)], ['today', 'overdue', 'tomorrow', 'week', 'later']);
+    eq(DLN.group(dl({ status: 'done' }), now, 'UTC', '2027-01-24'), 'closed');
   });
 
   // ---------- stats ----------
