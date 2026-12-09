@@ -8,7 +8,7 @@
     [['d'], 'Day view'], [['w'], 'Week view'], [['m'], 'Month view'], [['t'], 'Jump to today'],
     [['←', '→'], 'Previous / next period'], [['n'], 'Quick-add'], [['i'], 'Toggle inbox'], [['s'], 'Weekly stats'],
     [[','], 'Settings'], [['f'], 'Start / stop focus timer'], [['?'], 'This help'], [['Enter'], 'Edit selected block'],
-    [['x'], 'Toggle selected done / planned'], [['Del'], 'Delete selected (undoable)'], [['Ctrl', 'Z'], 'Undo last delete'],
+    [['x'], 'Toggle selected done / planned'], [['Del'], 'Delete selected (undoable)'], [['Ctrl', 'Z'], 'Undo'], [['Ctrl', 'Shift', 'Z'], 'Redo (also Ctrl+Y)'],
     [['Alt', '↑/↓'], 'Move selected one slot'], [['Alt', 'Shift', '↑/↓'], 'Resize selected end'], [['Alt', '←/→'], 'Move selected a day (week)'],
     [['Esc'], 'Cancel drag, close dialog, deselect'],
   ];
@@ -57,8 +57,12 @@
       if (TB.drag.nudge(k, e.shiftKey)) e.preventDefault();
       return;
     }
-    if (ctrl && !e.altKey && (k === 'z' || k === 'Z') && !e.shiftKey) {
-      if (TB.toast.runUndo()) e.preventDefault();
+    if (ctrl && !e.altKey && (k === 'z' || k === 'Z')) {
+      if (e.shiftKey ? TB.undo.redo() : TB.undo.undo()) e.preventDefault();
+      return;
+    }
+    if (e.ctrlKey && !e.altKey && (k === 'y' || k === 'Y')) {
+      if (TB.undo.redo()) e.preventDefault();
       return;
     }
     if (ctrl || e.altKey) return;

@@ -81,9 +81,9 @@
       if (!scope) return false;
     }
     try {
-      const payload = R.deleteOccurrence(occ, scope);
+      R.deleteOccurrence(occ, scope);
       if (st.selected === occ.key) st.select(null);
-      TB.toast.offerUndo('Deleted "' + occ.title + '"', () => R.restore(payload));
+      TB.undo.offer('Deleted "' + occ.title + '"');
       return true;
     } catch (e) {
       TB.app.fail(e);
@@ -170,7 +170,7 @@
           try {
             if (repeat) {
               const ruleRow = { title, category_id: vals.category_id, notes: vals.notes, freq: repeat, by_weekday: repeat === 'weekly' ? TB.recurrence.weekdayBit(vals.date) : 0, start_min: start, end_min: end, dtstart: vals.date };
-              R.tx(() => {
+              R.group({ kind: 'create', label: 'Added repeating "' + title + '"' }, () => {
                 R.createRule(ruleRow);
                 if (!isNew) R.deleteBlock(occ.id); // a one-off turned into a series
               });

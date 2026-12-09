@@ -23,21 +23,120 @@
     }
   }
 
-  // INSERT/UPDATE builders over a whitelist of columns, so callers can pass partial objects.
-  function insert(table, cols, row) {
-    const keys = cols.filter((c) => row[c] !== undefined);
+  // INSERT/UPDATE builders over the table's real columns (PRAGMA table_info, cached per connection),
+  // so callers can pass partial objects or occurrences with extra keys. Tables without an id use rowid.
+  const colCache = new WeakMap();
+  function cols(tbl) {
+    let m = colCache.get(S.db);
+    if (!m) colCache.set(S.db, (m = new Map()));
+    let c = m.get(tbl);
+    if (!c) {
+      c = S.all('PRAGMA table_info(' + tbl + ')').map((r) => r.name);
+      if (!c.includes('id')) c.push('rowid');
+      m.set(tbl, c);
+    }
+    return c;
+  }
+  function insert(table, row) {
+    const keys = cols(table).filter((c) => row[c] !== undefined);
     return S.run('INSERT INTO ' + table + ' (' + keys.join(',') + ') VALUES (' + keys.map(() => '?').join(',') + ')', keys.map((k) => row[k])).lastId;
   }
-  function update(table, cols, id, patch) {
-    const keys = cols.filter((c) => c !== 'id' && patch[c] !== undefined);
+  function update(table, id, patch) {
+    const keys = cols(table).filter((c) => c !== 'id' && c !== 'rowid' && patch[c] !== undefined);
     if (!keys.length) return;
-    S.run('UPDATE ' + table + ' SET ' + keys.map((k) => k + ' = ?').join(', ') + ' WHERE id = ?', [...keys.map((k) => patch[k]), id]);
+    S.run('UPDATE ' + table + ' SET ' + keys.map((k) => k + ' = ?').join(', ') + ' WHERE rowid = ?', [...keys.map((k) => patch[k]), id]);
+  }
+  const rowOf = (tbl, id) => S.get('SELECT ' + (cols(tbl).includes('id') ? '' : 'rowid, ') + '* FROM ' + tbl + ' WHERE rowid = ?', [id]);
+
+  // ---------- Change log (PROMPTv3 5.2) ----------
+  // Every user action is one group in one transaction; logged tables are written only through insertRow /
+  // updateRow / deleteRow, which record the row before and after. Dependents are handled here explicitly,
+  // never by ON DELETE CASCADE / SET NULL, so every changed row is in the log and one undo restores all.
+  let cur = null; // { id, seq, side } of the open group
+  function group(meta, fn) {
+    if (cur) return fn(); // a nested action joins the outer group
+    let info = null;
+    const out = tx(() => {
+      const id = insert('change_groups', { at: now(), kind: meta.kind, reason: meta.reason || 'manual', label: meta.label,
+        device: TB.device ? TB.device.label : '', reverts_id: meta.reverts_id == null ? null : meta.reverts_id });
+      cur = { id, seq: 0, side: 0 };
+      try {
+        const r = fn();
+        if (cur.seq) info = Object.assign({}, meta, { id, changes: cur.seq, sideEffects: cur.side });
+        else S.run('DELETE FROM change_groups WHERE id = ?', [id]); // nothing changed: no history entry
+        return r;
+      } finally { cur = null; }
+    });
+    if (info) TB.bus.emit('change:group', info);
+    return out;
+  }
+  function log(tbl, id, op, before, after, side) {
+    if (!cur) throw new Error('Write to ' + tbl + ' outside a change group');
+    cur.seq++;
+    if (side) cur.side++;
+    S.run('INSERT INTO changes (group_id, seq, tbl, row_id, op, before_json, after_json, side_effect) VALUES (?,?,?,?,?,?,?,?)',
+      [cur.id, cur.seq, tbl, id, op, before && JSON.stringify(before), after && JSON.stringify(after), side ? 1 : 0]);
+  }
+  function insertRow(tbl, row, side) {
+    const id = insert(tbl, row);
+    log(tbl, id, 'insert', null, rowOf(tbl, id), side);
+    return id;
+  }
+  function updateRow(tbl, id, patch, side) {
+    const before = rowOf(tbl, id);
+    if (!before) throw new Error('No ' + tbl + ' row ' + id);
+    update(tbl, id, patch);
+    const after = rowOf(tbl, id);
+    if (TB.changelog.canon(before) !== TB.changelog.canon(after)) log(tbl, id, 'update', before, after, side);
+  }
+  function deleteRow(tbl, id, side) {
+    const before = rowOf(tbl, id);
+    if (!before) return;
+    S.run('DELETE FROM ' + tbl + ' WHERE rowid = ?', [id]);
+    log(tbl, id, 'delete', before, null, side);
   }
 
-  const BLOCK_COLS = ['id', 'date', 'start_min', 'end_min', 'title', 'category_id', 'task_id', 'notes', 'status', 'rule_id', 'rule_date', 'created_at', 'updated_at'];
-  const TASK_COLS = ['id', 'title', 'category_id', 'estimate_min', 'due_date', 'notes', 'priority', 'status', 'sort_order', 'created_at', 'updated_at'];
-  const RULE_COLS = ['id', 'title', 'category_id', 'notes', 'freq', 'by_weekday', 'start_min', 'end_min', 'dtstart', 'until', 'created_at', 'updated_at'];
-  const CAT_COLS = ['id', 'name', 'slug', 'color', 'sort_order', 'archived', 'created_at'];
+  // Undo (or redo) group gid as a new group. Throws "Can't undo: …" and changes nothing when any row moved on since.
+  // → the new group's id.
+  function revert(gid, sideOnly) {
+    const g = S.get('SELECT * FROM change_groups WHERE id = ?', [gid]);
+    if (!g) throw new Error("Can't undo: that change is no longer in the history");
+    const plan = TB.changelog.planUndo(S.all('SELECT * FROM changes WHERE group_id = ? ORDER BY seq', [gid]), rowOf, sideOnly);
+    if (!plan.ok) {
+      const r = rowOf(plan.conflict.tbl, plan.conflict.row_id) || plan.row; // name it as it looks now
+      throw new Error("Can't undo: '" + (r.title || r.name || 'an item') + "' changed since");
+    }
+    if (!plan.steps.length) throw new Error('Nothing to undo');
+    const kind = TB.changelog.revertKind(g.kind);
+    let id = null;
+    group({ kind, reason: g.reason, reverts_id: gid, label: (kind === 'redo' ? 'Redo: ' : 'Undo: ') + TB.changelog.baseLabel(g.label) }, () => {
+      id = cur.id;
+      for (const s of plan.steps) {
+        if (s.op === 'delete') deleteRow(s.tbl, s.row_id);
+        else if (s.op === 'update') updateRow(s.tbl, s.row_id, s.row);
+        else insertRow(s.tbl, s.row);
+      }
+    });
+    return id;
+  }
+  // Would revert(gid) pass its conflict check right now?
+  const canRevert = (gid) => TB.changelog.planUndo(S.all('SELECT * FROM changes WHERE group_id = ? ORDER BY seq', [gid]), rowOf).ok;
+  // The newest group in gid's revert chain (gid itself when never reverted).
+  function revertTip(gid) {
+    for (let r; (r = S.get('SELECT id FROM change_groups WHERE reverts_id = ? ORDER BY id DESC LIMIT 1', [gid]));) gid = r.id;
+    return S.get('SELECT * FROM change_groups WHERE id = ?', [gid]);
+  }
+  // User actions since `from` (a stamp), newest first, each with its undo state.
+  function listGroups(from) {
+    return S.all("SELECT * FROM change_groups WHERE at >= ? AND reverts_id IS NULL ORDER BY id DESC", [from]).map((g) => {
+      const tip = revertTip(g.id);
+      return Object.assign(g, { tip: tip.id, undone: tip.kind === 'undo' });
+    });
+  }
+  // Settings → "Compact history": drop user actions older than `before`; their undo/redo groups and changes cascade.
+  function compactHistory(before) {
+    return tx(() => S.run('DELETE FROM change_groups WHERE at < ? AND reverts_id IS NULL', [before]).changes);
+  }
 
   // ---------- Settings ----------
   function getSettings(db) {
@@ -55,6 +154,8 @@
 
   // ---------- Categories ----------
   const listCategories = () => S.all('SELECT * FROM categories ORDER BY sort_order, id');
+  const CAT_REFS = ['blocks', 'tasks', 'recurrence_rules']; // tables with category_id, emptied explicitly on delete
+  const q = (t) => '"' + t + '"';
 
   function slugify(name) {
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'cat';
@@ -63,32 +164,34 @@
     return slug;
   }
   function createCategory({ name, color }) {
-    return tx(() => {
+    return group({ kind: 'create', label: 'Added category ' + q(name.trim()) }, () => {
       const order = S.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM categories').n;
-      return insert('categories', CAT_COLS, { name: name.trim(), slug: slugify(name), color, sort_order: order, created_at: now() });
+      return insertRow('categories', { name: name.trim(), slug: slugify(name), color, sort_order: order, created_at: now() });
     });
   }
-  function updateCategory(id, patch) { tx(() => update('categories', CAT_COLS, id, patch)); }
+  function updateCategory(id, patch) {
+    const c = rowOf('categories', id);
+    group({ kind: 'edit', label: 'Edited category ' + q(c ? c.name : '') }, () => updateRow('categories', id, patch));
+  }
   function moveCategory(id, dir) {
-    tx(() => {
+    group({ kind: 'edit', label: 'Reordered categories' }, () => {
       const list = listCategories();
       const i = list.findIndex((c) => c.id === id), j = i + dir;
       if (i < 0 || j < 0 || j >= list.length) return;
       [list[i], list[j]] = [list[j], list[i]];
-      list.forEach((c, k) => S.run('UPDATE categories SET sort_order = ? WHERE id = ?', [k, c.id]));
+      list.forEach((c, k) => updateRow('categories', c.id, { sort_order: k }));
     });
   }
   function categoryUsage(id) {
-    return S.get(`SELECT (SELECT count(*) FROM blocks WHERE category_id = :id) + (SELECT count(*) FROM tasks WHERE category_id = :id)
-      + (SELECT count(*) FROM recurrence_rules WHERE category_id = :id) AS n`, { ':id': id }).n;
+    return CAT_REFS.reduce((n, t) => n + S.get('SELECT count(*) AS n FROM ' + t + ' WHERE category_id = ?', [id]).n, 0);
   }
-  // reassignTo = another category id, or null to leave items uncategorized (FK sets NULL).
+  // reassignTo = another category id, or null to leave items uncategorized.
   function deleteCategory(id, reassignTo) {
-    tx(() => {
-      if (reassignTo) {
-        for (const t of ['blocks', 'tasks', 'recurrence_rules']) S.run('UPDATE ' + t + ' SET category_id = ? WHERE category_id = ?', [reassignTo, id]);
-      }
-      S.run('DELETE FROM categories WHERE id = ?', [id]);
+    const c = rowOf('categories', id);
+    group({ kind: 'delete', label: 'Deleted category ' + q(c ? c.name : '') }, () => {
+      for (const t of CAT_REFS)
+        for (const r of S.all('SELECT id FROM ' + t + ' WHERE category_id = ?', [id])) updateRow(t, r.id, { category_id: reassignTo || null });
+      deleteRow('categories', id);
     });
   }
 
@@ -97,20 +200,23 @@
     ORDER BY CASE status WHEN 'done' THEN 1 ELSE 0 END, priority DESC, sort_order, id`);
   const getTask = (id) => S.get('SELECT * FROM tasks WHERE id = ?', [id]);
   function createTask(t) {
-    return tx(() => {
+    return group({ kind: 'create', label: 'Added task ' + q(t.title.trim()) }, () => {
       const order = S.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM tasks').n;
       const ts = now();
-      return insert('tasks', TASK_COLS, Object.assign({ notes: '', status: 'open', sort_order: order, created_at: ts, updated_at: ts }, t, { title: t.title.trim() }));
+      return insertRow('tasks', Object.assign({ notes: '', status: 'open', sort_order: order, created_at: ts, updated_at: ts }, t, { title: t.title.trim() }));
     });
   }
-  function updateTask(id, patch) { tx(() => update('tasks', TASK_COLS, id, Object.assign({}, patch, { updated_at: now() }))); }
+  function updateTask(id, patch) {
+    const t = getTask(id);
+    const verb = patch.status === 'done' && t.status !== 'done' ? 'Completed task ' : 'Edited task ';
+    group({ kind: 'edit', label: verb + q(t.title) }, () => updateRow('tasks', id, Object.assign({}, patch, { updated_at: now() })));
+  }
   function deleteTask(id) {
-    return tx(() => {
-      const row = getTask(id);
-      // Blocks keep their history; the FK sets task_id to NULL.
-      const linked = S.all('SELECT id FROM blocks WHERE task_id = ?', [id]).map((r) => r.id);
-      S.run('DELETE FROM tasks WHERE id = ?', [id]);
-      return { tasks: [row], links: linked.map((bid) => ({ block: bid, task: id })) };
+    const t = getTask(id);
+    group({ kind: 'delete', label: 'Deleted task ' + q(t.title) }, () => {
+      // Blocks keep their history and lose the link.
+      for (const b of S.all('SELECT id FROM blocks WHERE task_id = ?', [id])) updateRow('blocks', b.id, { task_id: null, updated_at: now() });
+      deleteRow('tasks', id);
     });
   }
 
@@ -118,29 +224,32 @@
   const blocksInRange = (a, b) => S.all("SELECT * FROM blocks WHERE date BETWEEN ? AND ? AND status <> 'cancelled' ORDER BY date, start_min, id", [a, b]);
   const getBlock = (id) => S.get('SELECT * FROM blocks WHERE id = ?', [id]);
   const countBlocks = (db) => S.get("SELECT count(*) AS n FROM blocks WHERE status <> 'cancelled'", null, db).n;
+  const moved = (p) => p.date !== undefined || p.start_min !== undefined || p.end_min !== undefined;
 
   function createBlock(b) {
-    return tx(() => {
+    return group({ kind: 'create', label: 'Added ' + q(b.title.trim()) }, () => {
       const ts = now();
-      const id = insert('blocks', BLOCK_COLS, Object.assign({ notes: '', status: 'planned', created_at: ts, updated_at: ts }, b, { title: b.title.trim() }));
-      if (b.task_id) S.run("UPDATE tasks SET status = 'scheduled', updated_at = ? WHERE id = ? AND status = 'open'", [ts, b.task_id]);
+      const id = insertRow('blocks', Object.assign({ notes: '', status: 'planned', created_at: ts, updated_at: ts }, b, { title: b.title.trim() }));
+      const t = b.task_id && getTask(b.task_id);
+      if (t && t.status === 'open') updateRow('tasks', t.id, { status: 'scheduled', updated_at: ts });
       return id;
     });
   }
-  function updateBlock(id, patch) { tx(() => update('blocks', BLOCK_COLS, id, Object.assign({}, patch, { updated_at: now() }))); }
+  function updateBlock(id, patch) {
+    const b = getBlock(id);
+    group({ kind: 'edit', label: (moved(patch) ? 'Moved ' : 'Edited ') + q(b.title) }, () => updateRow('blocks', id, Object.assign({}, patch, { updated_at: now() })));
+  }
   function deleteBlock(id) {
-    return tx(() => {
-      const row = getBlock(id);
-      S.run('DELETE FROM blocks WHERE id = ?', [id]);
-      reopenTaskIfUnscheduled(row.task_id);
-      return { blocks: [row] };
+    const b = getBlock(id);
+    group({ kind: 'delete', label: 'Deleted ' + q(b.title) }, () => {
+      deleteRow('blocks', id);
+      reopenTaskIfUnscheduled(b.task_id);
     });
   }
   const taskHasBlocks = (taskId) => !!S.get('SELECT 1 AS x FROM blocks WHERE task_id = ? LIMIT 1', [taskId]);
   function reopenTaskIfUnscheduled(taskId) {
-    if (!taskId) return;
-    if (!taskHasBlocks(taskId))
-      S.run("UPDATE tasks SET status = 'open', updated_at = ? WHERE id = ? AND status = 'scheduled'", [now(), taskId]);
+    const t = taskId && getTask(taskId);
+    if (t && t.status === 'scheduled' && !taskHasBlocks(taskId)) updateRow('tasks', taskId, { status: 'open', updated_at: now() });
   }
 
   // ---------- Recurrence ----------
@@ -149,12 +258,11 @@
   // Override rows (incl. tombstones) whose original occurrence falls in [a, b]; used to suppress virtual ones.
   const overridesInRange = (a, b) => S.all('SELECT * FROM blocks WHERE rule_id IS NOT NULL AND rule_date BETWEEN ? AND ?', [a, b]);
   function createRule(r) {
-    return tx(() => {
+    return group({ kind: 'create', label: 'Added repeating ' + q(r.title.trim()) }, () => {
       const ts = now();
-      return insert('recurrence_rules', RULE_COLS, Object.assign({ notes: '', by_weekday: 0, created_at: ts, updated_at: ts }, r, { title: r.title.trim() }));
+      return insertRow('recurrence_rules', Object.assign({ notes: '', by_weekday: 0, created_at: ts, updated_at: ts }, r, { title: r.title.trim() }));
     });
   }
-  const ruleSnapshot = (ruleId) => ({ rule: getRule(ruleId), overrides: S.all('SELECT * FROM blocks WHERE rule_id = ?', [ruleId]) });
 
   const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id'];
   const pick = (o, keys) => { const r = {}; for (const k of keys) if (o[k] !== undefined) r[k] = o[k]; return r; };
@@ -168,12 +276,13 @@
   // Apply a change to one recurring occurrence. scope: 'only' | 'following'.
   function saveOccurrence(occ, patch, scope) {
     patch = pick(patch, OCC_FIELDS);
-    return tx(() => {
+    const label = (patch.status !== undefined && Object.keys(patch).length === 1 ? 'Marked ' + patch.status + ' ' : moved(patch) ? 'Moved ' : 'Edited ') + q(occ.title);
+    return group({ kind: 'edit', label }, () => {
       if (scope === 'only' || patch.status !== undefined && Object.keys(patch).length === 1) {
-        if (occ.id) update('blocks', BLOCK_COLS, occ.id, Object.assign({}, patch, { updated_at: now() }));
+        if (occ.id) updateRow('blocks', occ.id, Object.assign({}, patch, { updated_at: now() }));
         else {
           const ts = now();
-          insert('blocks', BLOCK_COLS, Object.assign(pick(occ, OCC_FIELDS), { status: 'planned', rule_id: occ.rule_id, rule_date: occ.rule_date, created_at: ts, updated_at: ts }, patch));
+          insertRow('blocks', Object.assign(pick(occ, OCC_FIELDS), { status: 'planned', rule_id: occ.rule_id, rule_date: occ.rule_date, created_at: ts, updated_at: ts }, patch));
         }
         return;
       }
@@ -192,64 +301,44 @@
       };
       const cut = delta < 0 ? TB.dates.addDays(d, delta) : d;
       if (cut <= rule.dtstart) {
-        update('recurrence_rules', RULE_COLS, rule.id, Object.assign(vals, { dtstart: cut }));
+        updateRow('recurrence_rules', rule.id, Object.assign(vals, { dtstart: cut }));
       } else {
-        update('recurrence_rules', RULE_COLS, rule.id, { until: TB.dates.addDays(cut, -1), updated_at: now() });
+        updateRow('recurrence_rules', rule.id, { until: TB.dates.addDays(cut, -1), updated_at: now() });
         const ts = now();
-        const newId = insert('recurrence_rules', RULE_COLS, Object.assign({}, rule, vals, { id: undefined, dtstart: cut, until: rule.until, created_at: ts }));
-        S.run('UPDATE blocks SET rule_id = ? WHERE rule_id = ? AND rule_date >= ?', [newId, rule.id, cut]);
+        const newId = insertRow('recurrence_rules', Object.assign({}, rule, vals, { id: undefined, dtstart: cut, until: rule.until, created_at: ts }));
+        for (const o of S.all('SELECT id FROM blocks WHERE rule_id = ? AND rule_date >= ?', [rule.id, cut])) updateRow('blocks', o.id, { rule_id: newId });
       }
       // An existing override row for this occurrence keeps its own row; bring it in line too.
-      if (occ.id) update('blocks', BLOCK_COLS, occ.id, Object.assign({}, patch, { updated_at: now() }));
+      if (occ.id) updateRow('blocks', occ.id, Object.assign({}, patch, { updated_at: now() }));
     });
   }
 
-  // Delete a block or occurrence. Returns an undo payload for restore().
+  // Delete a block or occurrence (undo goes through the change log).
   function deleteOccurrence(occ, scope) {
     if (!occ.rule_id) return deleteBlock(occ.id);
-    return tx(() => {
-      const snap = ruleSnapshot(occ.rule_id);
-      const rule = snap.rule;
+    group({ kind: 'delete', label: 'Deleted ' + q(occ.title) + (scope === 'only' ? '' : ' and following') }, () => {
+      const rule = getRule(occ.rule_id);
       const d = occ.rule_date;
       if (scope === 'only') {
-        if (occ.id) update('blocks', BLOCK_COLS, occ.id, { status: 'cancelled', updated_at: now() });
+        if (occ.id) updateRow('blocks', occ.id, { status: 'cancelled', updated_at: now() });
         else {
           const ts = now();
-          insert('blocks', BLOCK_COLS, Object.assign(pick(occ, OCC_FIELDS), { status: 'cancelled', rule_id: rule.id, rule_date: d, created_at: ts, updated_at: ts }));
+          insertRow('blocks', Object.assign(pick(occ, OCC_FIELDS), { status: 'cancelled', rule_id: rule.id, rule_date: d, created_at: ts, updated_at: ts }));
         }
-      } else if (d <= rule.dtstart) {
-        S.run('DELETE FROM recurrence_rules WHERE id = ?', [rule.id]); // overrides cascade
-      } else {
-        S.run('DELETE FROM blocks WHERE rule_id = ? AND rule_date >= ?', [rule.id, d]);
-        update('recurrence_rules', RULE_COLS, rule.id, { until: TB.dates.addDays(d, -1), updated_at: now() });
+        return;
       }
-      return { rules: [snap] };
-    });
-  }
-
-  // Re-insert deleted rows with their original ids (undo).
-  function restore(payload) {
-    tx(() => {
-      for (const t of payload.tasks || []) insert('tasks', TASK_COLS, t);
-      for (const l of payload.links || []) S.run('UPDATE blocks SET task_id = ? WHERE id = ?', [l.task, l.block]);
-      for (const b of payload.blocks || []) {
-        insert('blocks', BLOCK_COLS, b);
-        if (b.task_id) S.run("UPDATE tasks SET status = 'scheduled' WHERE id = ? AND status = 'open'", [b.task_id]);
-      }
-      for (const { rule, overrides } of payload.rules || []) {
-        S.run('DELETE FROM recurrence_rules WHERE id = ?', [rule.id]);
-        insert('recurrence_rules', RULE_COLS, rule);
-        for (const o of overrides) insert('blocks', BLOCK_COLS, o);
-      }
+      for (const o of S.all('SELECT id FROM blocks WHERE rule_id = ? AND rule_date >= ?', [rule.id, d])) deleteRow('blocks', o.id);
+      if (d <= rule.dtstart) deleteRow('recurrence_rules', rule.id);
+      else updateRow('recurrence_rules', rule.id, { until: TB.dates.addDays(d, -1), updated_at: now() });
     });
   }
 
   TB.repo = {
-    tx, getSettings, setSettings,
+    tx, group, insertRow, updateRow, deleteRow, revert, canRevert, revertTip, listGroups, compactHistory, getSettings, setSettings,
     listCategories, createCategory, updateCategory, moveCategory, categoryUsage, deleteCategory,
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
-    getRule, rulesInRange, overridesInRange, createRule, saveOccurrence, deleteOccurrence, restore,
+    getRule, rulesInRange, overridesInRange, createRule, saveOccurrence, deleteOccurrence,
     rotateWeekdays,
   };
 })();

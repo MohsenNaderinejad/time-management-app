@@ -76,8 +76,8 @@
 
   function del(t) {
     try {
-      const payload = R.deleteTask(t.id);
-      TB.toast.offerUndo('Deleted task "' + t.title + '"', () => R.restore(payload));
+      R.deleteTask(t.id);
+      TB.undo.offer('Deleted task "' + t.title + '"');
     } catch (e) { TB.app.fail(e); }
   }
 

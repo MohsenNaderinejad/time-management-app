@@ -3,7 +3,7 @@
 // FILES and BUILD are written by `python3 tools/stamp-sw.py`: run it after changing any shipped file,
 // or installed apps keep the old code (the e2e suite fails until you do).
 const VERSION = '2.0.0'; // = TB.config.APP_VERSION
-const BUILD = 'f3ecb1e861b5';
+const BUILD = '5155929399ea';
 const CACHE = 'timebox-' + VERSION + '-' + BUILD;
 const FILES = [
   // <files>
@@ -38,8 +38,10 @@ const FILES = [
   './js/domain/layout.js',
   './js/domain/quickadd.js',
   './js/domain/stats.js',
+  './js/domain/changelog.js',
   './js/ui/state.js',
   './js/ui/toast.js',
+  './js/ui/undo.js',
   './js/ui/sync-pill.js',
   './js/ui/sheet.js',
   './js/ui/onboarding.js',
@@ -55,6 +57,7 @@ const FILES = [
   './js/ui/quickadd-bar.js',
   './js/ui/stats-view.js',
   './js/ui/focus.js',
+  './js/ui/history.js',
   './js/ui/nav.js',
   './js/ui/pwa.js',
   './js/app.js',

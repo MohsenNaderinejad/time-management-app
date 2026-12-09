@@ -45,6 +45,7 @@
           item('Month', 'calendar', view('month'), st.view === 'month'),
           h('div', { class: 'menu-label' }, 'More'),
           item('Stats', 'chart', click('btn-stats')),
+          item('Changes', 'history', click('btn-changes')),
           item('Categories', 'tag', click('btn-categories')),
           item('Settings', 'settings', click('btn-settings')),
           item('Help', 'help', click('btn-help')),

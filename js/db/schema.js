@@ -88,6 +88,36 @@ CREATE INDEX idx_tasks_status     ON tasks(status, sort_order);
       // Task priority: 0 none, 1 low, 2 medium, 3 high. Task descriptions use the existing notes column.
       up: 'ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0 CHECK (priority BETWEEN 0 AND 3);',
     },
+    {
+      version: 4,
+      // Change log: one group per user action, one change per row with full before/after JSON (PROMPTv3 5.2).
+      up: `
+CREATE TABLE change_groups (
+  id INTEGER PRIMARY KEY, at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('create','edit','delete','swap','bump','shift','plan','generate','import','repay','triage','undo','redo')),
+  reason TEXT NOT NULL DEFAULT 'manual' CHECK (reason IN ('manual','life_happened','swap','shift','auto','missed')),
+  label TEXT NOT NULL,
+  device TEXT NOT NULL DEFAULT '',
+  reverts_id INTEGER REFERENCES change_groups(id) ON DELETE CASCADE,
+  CHECK ((kind IN ('undo','redo')) = (reverts_id IS NOT NULL))
+) STRICT;
+CREATE TABLE changes (
+  id INTEGER PRIMARY KEY,
+  group_id INTEGER NOT NULL REFERENCES change_groups(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL, tbl TEXT NOT NULL, row_id INTEGER NOT NULL,
+  op TEXT NOT NULL CHECK (op IN ('insert','update','delete')),
+  before_json TEXT, after_json TEXT,
+  side_effect INTEGER NOT NULL DEFAULT 0 CHECK (side_effect IN (0,1)),
+  UNIQUE (group_id, seq),
+  CHECK ((op = 'insert') = (before_json IS NULL)), CHECK ((op = 'delete') = (after_json IS NULL))
+) STRICT;
+CREATE INDEX idx_changes_row ON changes(tbl, row_id);
+CREATE INDEX idx_change_groups_at ON change_groups(at);
+ALTER TABLE blocks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0,1));
+ALTER TABLE blocks ADD COLUMN moved_count INTEGER NOT NULL DEFAULT 0 CHECK (moved_count >= 0);
+ALTER TABLE blocks ADD COLUMN swap_group INTEGER REFERENCES change_groups(id) ON DELETE SET NULL;
+`,
+    },
   ];
 
   const SETTINGS_DEFAULTS = {

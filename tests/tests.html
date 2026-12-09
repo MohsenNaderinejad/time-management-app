@@ -16,6 +16,7 @@
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
 <script defer src="../js/domain/stats.js"></script>
+<script defer src="../js/domain/changelog.js"></script>
 <script defer src="../js/db/storage.js"></script>
 </head>
 <body>
@@ -295,6 +296,43 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(TB.stats.nextFree(day, 661, 30, 480, 1440, 15), 675);   // rounds up to the slot
     eq(TB.stats.nextFree(day, 1400, 60, 480, 1440, 15), null); // no room before the day ends
   });
+
+  // ---------- changelog (5.2) ----------
+  {
+    const CL = TB.changelog;
+    const row = (o) => JSON.stringify(o);
+    const ch = (seq, tbl, row_id, op, before, after, side) => ({ seq, tbl, row_id, op, before_json: before && row(before), after_json: after && row(after), side_effect: side ? 1 : 0 });
+    const A0 = { id: 1, title: 'A', start_min: 540 }, A1 = { id: 1, title: 'A', start_min: 600 }, A2 = { id: 1, title: 'A', start_min: 660 };
+    const B = { id: 2, title: 'B' }, C = { id: 3, title: 'C' };
+    const db = (rows) => (tbl, id) => rows[tbl + ':' + id] || null;
+
+    test('changelog: each op reverses (insert → delete, update → before, delete → re-insert), reverse seq', () => {
+      const p = CL.planUndo([ch(1, 'blocks', 2, 'insert', null, B), ch(2, 'blocks', 1, 'update', A0, A1), ch(3, 'tasks', 3, 'delete', C, null)],
+        db({ 'blocks:2': B, 'blocks:1': A1 }));
+      eq(p.ok, true);
+      eq(p.steps.map((s) => [s.op, s.tbl, s.row_id]), [['insert', 'tasks', 3], ['update', 'blocks', 1], ['delete', 'blocks', 2]]);
+      eq(p.steps[0].row, C); eq(p.steps[1].row, A0);
+    });
+    test('changelog: a row changed since refuses the whole undo, never partial', () => {
+      const cs = [ch(1, 'blocks', 2, 'insert', null, B), ch(2, 'blocks', 1, 'update', A0, A1)];
+      const p = CL.planUndo(cs, db({ 'blocks:2': B, 'blocks:1': A2 }));
+      eq(p.ok, false); eq(p.conflict.row_id, 1); eq(p.row.title, 'A');
+      eq(CL.planUndo([ch(1, 'tasks', 3, 'delete', C, null)], db({ 'tasks:3': C })).ok, false); // id reused since
+    });
+    test('changelog: key order does not matter; a row touched twice is checked against its last change', () => {
+      const p = CL.planUndo([ch(1, 'blocks', 1, 'update', A0, A1), ch(2, 'blocks', 1, 'update', A1, A2)], db({ 'blocks:1': { start_min: 660, title: 'A', id: 1 } }));
+      eq(p.ok, true); eq(p.steps.map((s) => s.row.start_min), [600, 540]);
+    });
+    test('changelog: pushes only reverts side effects and ignores conflicts on my own change', () => {
+      const cs = [ch(1, 'blocks', 1, 'update', A0, A1), ch(2, 'blocks', 2, 'update', { id: 2, title: 'B', start_min: 600 }, { id: 2, title: 'B', start_min: 660 }, true)];
+      const p = CL.planUndo(cs, db({ 'blocks:1': A2, 'blocks:2': { id: 2, title: 'B', start_min: 660 } }), true);
+      eq(p.ok, true); eq(p.steps.length, 1); eq(p.steps[0].row.start_min, 600);
+    });
+    test('changelog: redo = undo of the undo; labels keep the base', () => {
+      eq([CL.revertKind('delete'), CL.revertKind('undo'), CL.revertKind('redo')], ['undo', 'redo', 'undo']);
+      eq(CL.baseLabel('Redo: Deleted "Gym"'), 'Deleted "Gym"');
+    });
+  }
 
   document.getElementById('summary').textContent = (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed';
   document.getElementById('summary').className = fail ? 'fail' : 'pass';

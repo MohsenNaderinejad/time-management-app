@@ -43,8 +43,10 @@
 <script defer src="js/domain/layout.js"></script>
 <script defer src="js/domain/quickadd.js"></script>
 <script defer src="js/domain/stats.js"></script>
+<script defer src="js/domain/changelog.js"></script>
 <script defer src="js/ui/state.js"></script>
 <script defer src="js/ui/toast.js"></script>
+<script defer src="js/ui/undo.js"></script>
 <script defer src="js/ui/sync-pill.js"></script>
 <script defer src="js/ui/sheet.js"></script>
 <script defer src="js/ui/onboarding.js"></script>
@@ -60,6 +62,7 @@
 <script defer src="js/ui/quickadd-bar.js"></script>
 <script defer src="js/ui/stats-view.js"></script>
 <script defer src="js/ui/focus.js"></script>
+<script defer src="js/ui/history.js"></script>
 <script defer src="js/ui/nav.js"></script>
 <script defer src="js/ui/pwa.js"></script>
 <script defer src="js/app.js"></script>
@@ -84,6 +87,7 @@
     <div class="topbar-actions" id="topbar-actions">
       <span class="pill" id="save-pill" role="status" data-state="saved">Saved</span>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-stats" aria-label="Weekly stats" title="Stats (s)"></button>
+      <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-changes" aria-label="Changes" title="Changes (undo history)"></button>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-categories" aria-label="Categories" title="Categories"></button>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-settings" aria-label="Settings" title="Settings (,)"></button>
       <button class="btn btn-ghost btn-icon btn-sm" type="button" id="btn-help" aria-label="Keyboard shortcuts" title="Shortcuts (?)"></button>

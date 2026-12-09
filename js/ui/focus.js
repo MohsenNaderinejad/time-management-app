@@ -97,17 +97,10 @@
     const occ = findOcc(t.ref);
     if (!occ || occ.date !== D.today() || D.nowMin() < occ.end_min) return;
     const prev = occ.status;
-    const ref = t.ref;
     stop();
     beep(3);
     if (prev === 'done') return;
-    TB.blocks.applyChange(occ, { status: 'done' }).then((ok) => {
-      if (!ok) return;
-      TB.toast.show({
-        text: '"' + occ.title + '" ended and is marked done',
-        action: { label: 'Undo', run: () => { const o = findOcc(ref); if (o) TB.blocks.applyChange(o, { status: prev }); } },
-      });
-    });
+    TB.blocks.applyChange(occ, { status: 'done' }).then((ok) => { if (ok) TB.undo.offer('"' + occ.title + '" ended and is marked done'); });
   }
 
   function renderPanel() {

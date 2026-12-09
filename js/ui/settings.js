@@ -47,6 +47,13 @@
     const err = h('p', { class: 'field-error', role: 'alert' });
     const importInput = h('input', { type: 'file', accept: '.sqlite,.db', hidden: true });
     const snapList = h('ul', { class: 'snap-list' }, h('li', { class: 'muted' }, 'Loading…'));
+    const compactDays = h('select', { class: 'select', 'aria-label': 'Keep history for' },
+      [30, 90, 365].map((n) => h('option', { value: String(n), selected: n === 90 }, 'Keep ' + n + ' days')));
+    async function compact() {
+      const n = +compactDays.value;
+      if (!(await TB.dom.confirm('Compact history?', 'Changes older than ' + n + ' days are deleted and can no longer be undone.', 'Compact', 'danger'))) return;
+      try { TB.toast.show(TB.repo.compactHistory(D.stamp(new Date(Date.now() - n * 864e5))) + ' old changes removed'); } catch (e) { TB.app.fail(e); }
+    }
     const deviceInput = h('input', { class: 'input', id: 'set-device', maxlength: '30', value: TB.device.label });
     const persistHint = h('span', { class: 'field-hint' });
     if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => { persistHint.textContent = p ? 'Browser storage is persistent: the browser will not clear it on its own.' : 'Browser storage is not persistent yet: the browser may clear it when space runs low.'; });
@@ -89,12 +96,16 @@
             persistHint),
           drive ? h('section', { class: 'settings-section' },
             h('h3', null, 'Conflict copies'),
-            h('p', { class: 'field-hint' }, 'Saved when you picked "Keep both" in a sync conflict. They live in Drive → Timebox.'),
+            h('p', { class: 'field-hint' }, 'Saved when you picked "Keep both" in a sync conflict, and before an app update changes the file (timebox-pre-v…). They live in Drive → Timebox.'),
             copyList) : null,
           h('section', { class: 'settings-section' },
             h('h3', null, 'Local snapshots'),
             h('p', { class: 'field-hint' }, 'One copy per day is kept in this browser (last 7), taken on the first save of the day. Not synced to Drive.'),
-            snapList));
+            snapList),
+          h('section', { class: 'settings-section' },
+            h('h3', null, 'History'),
+            h('p', { class: 'field-hint' }, 'Every change is kept so it can be undone (⋯ → Changes). Compacting deletes older entries; it cannot be undone.'),
+            h('div', { class: 'btn-row' }, compactDays, h('button', { type: 'button', class: 'btn', onclick: compact }, 'Compact history'))));
         importInput.addEventListener('change', async () => {
           const f = importInput.files[0];
           if (!f) return;
