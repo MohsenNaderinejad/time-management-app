@@ -321,6 +321,7 @@ CREATE INDEX idx_term_periods ON term_periods(term_id, start_date);
     hard_buffer_pct: 20, risk_k: 0.5,
     plan_chunk_min: 30, plan_chunk_max: 120, plan_strategy: 'spread',
     weekend_days: [5], // shaded in the grid (8.4); Friday, Thursday optional
+    swap_mode: 'auto', on_overlap: 'ask', bump_overflow: 'inbox', // swap and bump (9)
   };
 
   const SEED_CATEGORIES = [

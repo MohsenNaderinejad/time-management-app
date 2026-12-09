@@ -17,7 +17,7 @@
   function blockLabel(o) {
     const c = st.cat(o.category_id);
     return o.title + ', ' + D.fmtMin(o.start_min) + ' to ' + D.fmtMin(o.end_min) + (c ? ', ' + c.name : '') +
-      (o.status !== 'planned' ? ', ' + o.status : '') + (o.rule_id ? ', repeats' : '') + (o.source === 'class' ? ', class' + (o.room ? ' in ' + o.room : '') : '');
+      (o.status !== 'planned' ? ', ' + o.status : '') + (o.rule_id ? ', repeats' : '') + (o.locked && o.source !== 'class' ? ', locked' : '') + (o.moved_count >= 3 ? ', moved ' + o.moved_count + ' times' : '') + (o.source === 'class' ? ', class' + (o.room ? ' in ' + o.room : '') : '');
   }
 
   function blockEl(o, lay, g) {
@@ -47,9 +47,11 @@
     h('div', { class: 'block-title' },
       o.status === 'done' ? icon('check', 13) : null,
       o.rule_id ? icon('repeat', 13) : null,
+      o.locked && o.source !== 'class' ? icon('lock', 13) : null,
       o.source === 'class' && o.type !== 'lecture' ? h('span', { class: 'class-type' }, TB.semesterUI.TYPE[o.type]) : null,
       h('span', null, o.title)),
-    h('div', { class: 'block-time' }, D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + (o.room ? ' · ' + o.room : '')),
+    h('div', { class: 'block-time' }, D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + (o.room ? ' · ' + o.room : ''),
+      o.moved_count >= 3 ? h('span', { class: 'moved-badge', title: 'Moved ' + o.moved_count + ' times' }, 'moved ' + o.moved_count + '×') : null),
     h('div', { class: 'block-handle bottom', 'data-handle': 'bottom' }));
   }
 
@@ -100,7 +102,7 @@
         h('span', { class: 'dom' }, D.dayNum(d)),
         h('bdi', { class: 'alt-date' }, D.alt(d))),
         h('span', { class: 'meta' }, planned ? D.fmtHours(planned) + ' planned' : ' '),
-        info.terms ? h('button', { type: 'button', class: 'btn btn-ghost btn-icon dayhead-more', 'aria-label': 'Day options for ' + D.label(d, { long: true }) + ': university closed, timetable', title: 'University closed, timetable…', onclick: () => TB.semesterUI.dayMenu(d) }, icon('more', 14)) : null,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-icon dayhead-more', 'aria-label': 'Day options for ' + D.label(d, { long: true }) + ': running late' + (info.terms ? ', university closed, timetable' : ''), title: 'Running late' + (info.terms ? ', university closed, timetable…' : '…'), onclick: () => TB.swapUI.dayMenu(d) }, icon('more', 14)),
         outsideChip(before, 'before ' + D.fmtMin(g.dayStart))));
 
       const col = h('div', { class: 'cal-col' + (isToday ? ' is-today' : '') + (di.weekend ? ' is-weekend' : '') + (di.noClass ? ' is-noclass' : ''), 'data-date': d, role: 'group', 'aria-label': D.label(d, { long: true }) });

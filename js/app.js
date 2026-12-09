@@ -24,6 +24,7 @@
     const main = qs('#view');
     const view = st.view === 'month' ? TB.month : TB.grid;
     if (view) view.render(main);
+    TB.bus.emit('rendered');
   }
   // Coalesce bursts of events (a write emits data:changed, maybe settings:changed too) into one frame.
   function queueRender() {

@@ -13,7 +13,7 @@
       key: 'b' + b.id, id: b.id, virtual: false,
       date: b.date, start_min: b.start_min, end_min: b.end_min,
       title: b.title, category_id: b.category_id, task_id: b.task_id, notes: b.notes, status: b.status,
-      rule_id: b.rule_id, rule_date: b.rule_date, locked: b.locked || 0, deadline_id: b.deadline_id || null,
+      rule_id: b.rule_id, rule_date: b.rule_date, locked: b.locked || 0, deadline_id: b.deadline_id || null, moved_count: b.moved_count || 0,
     };
   }
 

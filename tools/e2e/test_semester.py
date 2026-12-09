@@ -63,8 +63,15 @@ J("""(() => { const s = (id, v) => { const e = document.getElementById(id); e.va
 time.sleep(0.3)
 moved = JS(f"TB.state.occurrences('{mon}', '{mon}').find(o => o.key === '{key}')")
 T.check('Move: this session only, new time and room, same key', moved['start_min'] == 780 and moved['room'] == 'A1', moved)
-ok = J(f"TB.blocks.applyChange(TB.state.occurrences('{mon}', '{mon}').find(o => o.key === '{key}'), {{start_min: 900, end_min: 990}})")
-T.check('dragging a session is refused (locked)', ok is False and 'fixed' in J("document.querySelector('.toast:last-child').textContent"))
+J(f"window.__mv = TB.blocks.applyChange(TB.state.occurrences('{mon}', '{mon}').find(o => o.key === '{key}'), {{start_min: 900, end_min: 990}}); void 0")
+c.wait("[...document.querySelectorAll('dialog[open] h2')].some(x => x.textContent.includes('Locked (class)'))", 3)
+J("[...document.querySelectorAll('dialog[open] .btn')].find(b => b.textContent === 'Cancel').click()"); time.sleep(0.3)
+T.check('dragging a session asks "Locked (class). Move anyway?"; Cancel keeps it', JS(f"TB.state.occurrences('{mon}', '{mon}').find(o => o.key === '{key}')")['start_min'] == 780)
+J(f"void TB.blocks.applyChange(TB.state.occurrences('{mon}', '{mon}').find(o => o.key === '{key}'), {{start_min: 900, end_min: 990}})")
+c.wait("[...document.querySelectorAll('dialog[open] .btn')].some(b => b.textContent === 'Move')", 3)
+J("[...document.querySelectorAll('dialog[open] .btn')].find(b => b.textContent === 'Move').click()"); time.sleep(0.3)
+mv = JS(f"TB.state.occurrences('{mon}', '{mon}').find(o => o.key === '{key}')")
+T.check('Move anyway writes this session\'s exception (same key, room kept)', mv['start_min'] == 900 and mv['end_min'] == 990 and mv['room'] == 'A1', mv)
 
 # ---- University closed (day menu) and "follows" ----
 wed = next(d for d in week if dow(d) == 3)

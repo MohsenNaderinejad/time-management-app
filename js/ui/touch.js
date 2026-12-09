@@ -25,6 +25,8 @@
           item('Edit', 'edit', go(() => TB.blocks.openEdit(occ))),
           item(occ.status === 'done' ? 'Mark as planned' : 'Mark done', 'check', go(() => TB.blocks.toggleDone(occ))),
           occ.status === 'skipped' ? null : item('Skip', 'x', go(() => TB.blocks.setStatus(occ, 'skipped'))),
+          item('Swap…', 'swap', go(() => TB.swapUI.startPick(occ))),
+          item(occ.locked ? 'Unlock' : 'Lock', occ.locked ? 'unlock' : 'lock', go(() => { try { TB.repo.setLocked(occ, !occ.locked); } catch (e) { TB.app.fail(e); } })),
           item('Focus', 'timer', go(() => { st.select(occ.key); TB.focus.start(); })),
           item('Duplicate', 'copy', go(() => TB.blocks.openNew({ date: occ.date, start_min: occ.start_min, end_min: occ.end_min, title: occ.title, category_id: occ.category_id, notes: occ.notes }))),
           item('Delete', 'trash', go(() => TB.blocks.remove(occ)), 'is-danger')));

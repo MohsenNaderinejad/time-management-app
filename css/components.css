@@ -502,3 +502,26 @@ dialog.dlg.dlg-tall > .dlg-body { flex: 1; overflow-y: auto; }
 .dlg-tall .dlg-foot { flex-wrap: wrap; }
 .sv-term > .btn, .sw-card > .btn, .sw-body > .btn { justify-self: start; align-self: start; }
 .sv-term .sv-head h3 { font: 600 var(--fs-18)/1.2 var(--font-serif); }
+
+/* ---------- Swap, bump, shift (PROMPTv3 9) ---------- */
+.moved-badge { margin-left: var(--space-1); padding: 0 4px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--text); font-size: 10px; font-weight: 600; white-space: nowrap; }
+.block[data-swap] { transition: box-shadow .12s ease, opacity .12s ease; }
+.block[data-swap="fit"] { box-shadow: 0 0 0 2px var(--accent); }
+.block[data-swap="push"] { box-shadow: 0 0 0 2px var(--warning); }
+.block[data-swap="locked"] { opacity: .45; cursor: not-allowed; }
+.block.is-swap-cursor { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.block[data-swap-hint]::after { content: attr(data-swap-hint); position: absolute; top: 2px; right: 2px; padding: 1px 6px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 600; color: var(--on-accent); background: var(--accent); pointer-events: none; }
+.block[data-swap="push"][data-swap-hint]::after { color: var(--text); background: color-mix(in srgb, var(--warning) 45%, var(--surface)); }
+.block[data-swap="locked"][data-swap-hint]::after { color: var(--text); background: var(--surface-3); }
+.block.is-swapping { opacity: .55; }
+.swap-banner { position: fixed; z-index: 60; left: 50%; bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  width: max-content; max-width: calc(100vw - 2 * var(--space-3)); padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); }
+.swap-banner .swap-sugg { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.swap-preview p { margin: 0 0 var(--space-1); }
+.swap-moves { line-height: 1.6; }
+.swap-slots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.mode-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.mode-chips button { height: 32px; padding: 0 var(--space-3); border-radius: var(--chip-radius); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-13, 13px); cursor: pointer; }
+.mode-chips button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.mode-chips button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .swap-banner .btn, .mode-chips button, .swap-slot { min-height: 44px; } }

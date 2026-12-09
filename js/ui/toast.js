@@ -9,12 +9,12 @@
     if (!host) host = document.getElementById('toasts');
     const el = h('div', { class: 'toast' + (opts.error ? ' is-error' : ''), role: 'status' },
       h('span', null, opts.text),
-      opts.action ? h('button', { type: 'button', onclick: () => { close(); opts.action.run(); } }, opts.action.label) : null);
+      (opts.actions || (opts.action ? [opts.action] : [])).map((a) => h('button', { type: 'button', onclick: () => { close(); a.run(); } }, a.label)));
     let t = null;
     function close() { clearTimeout(t); el.remove(); }
     host.append(el);
     while (host.children.length > 3) host.firstChild.remove();
-    t = setTimeout(close, opts.ms || (opts.action ? 8000 : 3500));
+    t = setTimeout(close, opts.ms || (opts.action || opts.actions ? 8000 : 3500));
     return close;
   }
 

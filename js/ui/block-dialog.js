@@ -47,17 +47,30 @@
 
   // ---------- Mutations ----------
   // Apply field changes to an occurrence. Resolves true if something was saved.
-  async function applyChange(occ, patch) {
+  // opts.bump: Shift-drop, bump whatever the moved block lands on without asking.
+  async function applyChange(occ, patch, opts) {
+    opts = opts || {};
+    const moving = ['date', 'start_min', 'end_min'].some((k) => patch[k] !== undefined && patch[k] !== occ[k]);
+    if (moving && TB.swap.isLocked(occ) && !opts.unlocking) {
+      const cls = occ.source === 'class';
+      if (!(await TB.dom.confirm(cls ? 'Locked (class). Move anyway?' : 'Locked. Move anyway?', cls ? 'Only this session moves.' : 'It stays locked at its new time.', 'Move'))) return false;
+    }
     if (occ.source === 'class') return TB.semesterUI.applyChange(occ, patch);
     try {
-      if (!occ.rule_id) {
-        R.updateBlock(occ.id, patch);
-        return true;
+      let scope = 'only';
+      if (occ.rule_id) {
+        const onlyStatus = Object.keys(patch).length === 1 && patch.status !== undefined;
+        scope = onlyStatus ? 'only' : await askScope(occ, 'Edit', patch);
+        if (!scope) return false;
       }
-      const onlyStatus = Object.keys(patch).length === 1 && patch.status !== undefined;
-      const scope = onlyStatus ? 'only' : await askScope(occ, 'Edit', patch);
-      if (!scope) return false;
-      R.saveOccurrence(occ, patch, scope);
+      const write = () => (occ.rule_id ? R.saveOccurrence(occ, patch, scope) : R.updateBlock(occ.id, patch));
+      const X = Object.assign({}, occ, patch);
+      if (moving && X.status === 'planned') {
+        const ch = await TB.swapUI.overlapChoice(X, opts.bump);
+        if (!ch) return false;
+        if (ch.how === 'bump') return TB.swapUI.withBump(X, ch.plan, write);
+      }
+      write();
       return true;
     } catch (e) {
       TB.app.fail(e);
@@ -95,10 +108,14 @@
     }
   }
 
-  function createFromTask(task, cur) {
-    try {
-      R.createBlock({ date: cur.date, start_min: cur.start_min, end_min: cur.end_min, title: task.title, category_id: task.category_id, task_id: task.id, notes: task.notes || '' });
-    } catch (e) { TB.app.fail(e); }
+  // A task dropped on the grid; landing on planned blocks asks to bump them like a move does (opts.bump: Shift-drop).
+  async function createFromTask(task, cur, opts) {
+    const write = () => R.createBlock({ date: cur.date, start_min: cur.start_min, end_min: cur.end_min, title: task.title, category_id: task.category_id, task_id: task.id, notes: task.notes || '' });
+    const X = Object.assign({ key: 'new', title: task.title, status: 'planned' }, cur);
+    const ch = await TB.swapUI.overlapChoice(X, opts && opts.bump);
+    if (!ch) return;
+    if (ch.how === 'bump') return TB.swapUI.withBump(X, ch.plan, write);
+    try { write(); } catch (e) { TB.app.fail(e); }
   }
 
   // ---------- Dialog ----------
@@ -117,6 +134,7 @@
       notes: h('textarea', { class: 'textarea', id: 'bd-notes', rows: '3' }, v.notes),
       repeat: h('select', { class: 'select', id: 'bd-repeat' }),
       // One-off blocks only: a link set on one occurrence would be lost by a series edit.
+      locked: h('input', { type: 'checkbox', id: 'bd-locked', checked: !!(rule ? rule.locked : v.locked) }),
       deadline: rule ? null : h('select', { class: 'select', id: 'bd-deadline' }, TB.deadlinesUI.deadlineOptions(v.deadline_id || null)),
     };
     // Repeat: presets for the start date + Custom… for a new or one-off block; "Change…" for a series.
@@ -168,6 +186,7 @@
               if (r) { pattern = r; repeatText.textContent = 'Repeats: ' + TB.rrule.toText(Object.assign({ dtstart: rule.dtstart }, r), { jalali: true }) + ' (not saved yet)'; }
             } }, 'Change…')) : null,
           isNew ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Status'), statusPills),
+          h('label', { class: 'radio-row', for: 'bd-locked' }, f.locked, icon('lock', 14), ' Locked', h('span', { class: 'field-hint' }, rule ? ' · every occurrence; never swapped, bumped or shifted' : ' · never swapped, bumped or shifted')),
           task ? h('p', { class: 'field-hint' }, 'Scheduled from inbox task: ', h('strong', null, task.title), task.status === 'done' ? ' (done)' : '') : null,
           h('div', { class: 'field' }, h('label', { for: 'bd-notes' }, 'Notes'), f.notes),
           err);
@@ -202,13 +221,16 @@
             category_id: f.cat.value ? +f.cat.value : null, notes: f.notes.value,
           };
           if (isNew && v.task_id) vals.task_id = v.task_id;
+          const locked = f.locked.checked ? 1 : 0;
+          if (isNew) vals.locked = locked;
+          const lockChanged = !isNew && locked !== ((rule ? rule.locked : occ.locked) ? 1 : 0);
           if (f.deadline && !(f.repeat.value)) vals.deadline_id = TB.repo.materialize(f.deadline.value); // shortcut: a repeating deadline's date gets its row in its own undo step
           const statusEl = dlg.querySelector('input[name="bd-status"]:checked');
           if (!isNew && statusEl) vals.status = statusEl.value;
           const repeat = rule ? null : repeatValue();
           try {
             if (repeat) {
-              const ruleRow = { title, category_id: vals.category_id, notes: vals.notes, rrule: repeat.rrule, count: repeat.count, until: repeat.until, start_min: start, end_min: end, dtstart: vals.date };
+              const ruleRow = { locked, title, category_id: vals.category_id, notes: vals.notes, rrule: repeat.rrule, count: repeat.count, until: repeat.until, start_min: start, end_min: end, dtstart: vals.date };
               R.group({ kind: 'create', label: 'Added repeating "' + title + '"' }, () => {
                 R.createRule(ruleRow);
                 if (!isNew) R.deleteBlock(occ.id); // a one-off turned into a series
@@ -224,9 +246,10 @@
             const patch = {};
             for (const k in vals) if (vals[k] !== occ[k]) patch[k] = vals[k];
             if (pattern) Object.assign(patch, pattern);
-            if (!Object.keys(patch).length) { dlg.close(''); return; }
+            if (lockChanged) R.setLocked(occ, locked);
+            if (!Object.keys(patch).length) { dlg.close(lockChanged ? 'ok' : ''); return; }
             dlg.close('ok');
-            if (await applyChange(occ, patch) && patch.status === 'done') offerTaskDone(occ);
+            if (await applyChange(occ, patch, { unlocking: lockChanged }) && patch.status === 'done') offerTaskDone(occ);
           } catch (e) {
             err.textContent = e.message;
           }

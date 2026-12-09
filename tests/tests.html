@@ -21,6 +21,7 @@
 <script defer src="../js/domain/deadlines.js"></script>
 <script defer src="../js/domain/ics.js"></script>
 <script defer src="../js/domain/academic.js"></script>
+<script defer src="../js/domain/swap.js"></script>
 <script defer src="fixtures/atu-1405.js"></script>
 <script defer src="../js/domain/layout.js"></script>
 <script defer src="../js/domain/quickadd.js"></script>
@@ -563,6 +564,111 @@ window.addEventListener('DOMContentLoaded', () => {
     t = Object.assign({}, t, { instr_start: '2026-10-05' });
     t.week_anchor = AC.weekAnchor(t.instr_start, 6);
     eq(AC.orphans(t, ctx).map((x) => x.id), [1]);
+  });
+
+  // ---------- swap, bump, shift (9) ----------
+  const SW = TB.swap;
+  const ob = (key, date, s0, e0, extra) => Object.assign({ key, title: key, date, start_min: s0, end_min: e0, status: 'planned', locked: 0 }, extra);
+  function sctx(occs, extra) {
+    return Object.assign({ occsOn: (d) => occs.filter((o) => o.date === d), byKey: (k) => occs.find((o) => o.key === k), now: { date: '2027-01-01', min: 0 },
+      settings: { day_start_hour: 7, day_end_hour: 24, slot_min: 15, bump_overflow: 'inbox' }, lo: 420, hi: 1440 }, extra);
+  }
+  const applyPlan = (occs, plan) => occs.filter((o) => !plan.spill.some((x) => x.key === o.key && !x.to)).map((o) => {
+    const m = plan.moves.concat(plan.spill.filter((x) => x.to)).find((x) => x.key === o.key);
+    return m ? Object.assign({}, o, { date: m.to.date, start_min: m.to.start, end_min: m.to.end }) : o;
+  });
+  const sig = (os) => os.map((o) => o.key + '@' + o.date + ':' + o.start_min + '-' + o.end_min).sort().join(' ');
+  const dayTotal = (os, d) => os.filter((o) => o.date === d).reduce((n, o) => n + o.end_min - o.start_min, 0);
+  test('swap: anchor keeps lengths, is an involution, cross-day totals move by ±(L_B − L_A)', () => {
+    const occs = [ob('A', '2027-01-04', 540, 600), ob('B', '2027-01-05', 840, 960)];
+    const p = SW.planSwap(occs[0], occs[1], 'anchor', sctx(occs));
+    eq([p.ok, p.moves.map((m) => [m.key, m.to.date, m.to.start, m.to.end])], [true, [['A', '2027-01-05', 840, 900], ['B', '2027-01-04', 540, 660]]]);
+    const once = applyPlan(occs, p);
+    eq([dayTotal(once, '2027-01-04') - 60, dayTotal(once, '2027-01-05') - 120], [60, -60]);
+    const back = applyPlan(once, SW.planSwap(once[0], once[1], 'anchor', sctx(once)));
+    eq(sig(back), sig(occs));
+  });
+  test('swap: neighbors fill their old span and keep the gap; involution', () => {
+    const occs = [ob('A', '2027-01-04', 540, 600), ob('B', '2027-01-04', 630, 750)];
+    const p = SW.planSwap(occs[0], occs[1], 'auto', sctx(occs));
+    eq([p.mode, p.moves.map((m) => [m.key, m.to.start, m.to.end])], ['neighbors', [['B', 540, 660], ['A', 690, 750]]]);
+    const once = applyPlan(occs, p);
+    eq(dayTotal(once, '2027-01-04'), dayTotal(occs, '2027-01-04'));
+    eq(sig(applyPlan(once, SW.planSwap(once[1], once[0], 'auto', sctx(once)))), sig(occs));
+    const mid = occs.concat([ob('C', '2027-01-04', 600, 615)]);
+    ok(!SW.neighborsOf(mid[0], mid[1], sctx(mid)), 'something between: not neighbors');
+  });
+  test('swap: exact keeps the multiset of intervals, warns of a shrink, involution', () => {
+    const occs = [ob('A', '2027-01-04', 540, 600), ob('Gym', '2027-01-04', 840, 960)];
+    const p = SW.planSwap(occs[0], occs[1], 'exact', sctx(occs));
+    ok(p.warnings.some((w) => w.includes('"Gym" shrinks to 60 min')), p.warnings.join());
+    const once = applyPlan(occs, p);
+    eq(once.map((o) => o.start_min + '-' + o.end_min).sort(), occs.map((o) => o.start_min + '-' + o.end_min).sort());
+    eq(sig(applyPlan(once, SW.planSwap(once[0], once[1], 'exact', sctx(once)))), sig(occs));
+  });
+  test('swap: locked and past blocks never move; overlap with locked is refused', () => {
+    const occs = [ob('A', '2027-01-04', 540, 600), ob('Class', '2027-01-04', 840, 930, { source: 'class', locked: 1 }), ob('Old', '2026-12-30', 540, 600), ob('B', '2027-01-05', 600, 720), ob('Lab', '2027-01-04', 600, 660, { locked: 1 })];
+    ok(!SW.planSwap(occs[0], occs[1], 'anchor', sctx(occs)).ok, 'class');
+    ok(!SW.planSwap(occs[0], occs[2], 'anchor', sctx(occs)).ok, 'past');
+    const p = SW.planSwap(occs[0], occs[3], 'anchor', sctx(occs)); // B (2 h) lands 09:00-11:00 over the locked lab
+    ok(!p.ok && p.errors.some((e) => e.includes('locked "Lab"')), p.errors.join());
+  });
+  test('swap auto: anchor when it adds no overlap, else a chooser with three previews', () => {
+    const occs = [ob('A', '2027-01-04', 540, 600), ob('B', '2027-01-05', 540, 600)];
+    eq(SW.planSwap(occs[0], occs[1], 'auto', sctx(occs)).mode, 'anchor');
+    const crowd = [ob('A', '2027-01-04', 540, 600), ob('B', '2027-01-05', 540, 660), ob('C', '2027-01-04', 600, 660)];
+    const p = SW.planSwap(crowd[0], crowd[1], 'auto', sctx(crowd));
+    eq([p.choose, Object.keys(p.previews)], [true, ['anchor', 'exact', 'push']]);
+    const push = p.previews.push;
+    eq(push.moves.find((m) => m.key === 'C').to, { date: '2027-01-04', start: 660, end: 720 });
+    ok(push.moves.find((m) => m.key === 'C').sideEffect && !push.warnings.some((w) => w.includes('overlaps')), push.warnings.join());
+  });
+  test('bump (random): X overlaps no unlocked block, placed overlap nothing, placed + inbox = displaced', () => {
+    let seed = 7;
+    const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+    for (let i = 0; i < 300; i++) {
+      const occs = [];
+      let t = 420;
+      for (let k = 0; k < 8 && t < 1380; k++) { const s0 = t + 15 * rnd(4), e0 = Math.min(1440, s0 + 15 * (1 + rnd(8))); occs.push(ob('b' + k, '2027-01-04', s0, e0, rnd(6) === 0 ? { locked: 1 } : {})); t = e0; }
+      const xs = 420 + 15 * rnd(60), X = ob('X', '2027-01-04', xs, Math.min(1440, xs + 15 * (1 + rnd(8))));
+      const p = SW.planBump(X, sctx(occs));
+      const res = applyPlan(occs, p).concat([X]);
+      const hit = (a, b) => a.key !== b.key && a.date === b.date && a.start_min < b.end_min && b.start_min < a.end_min;
+      ok(!res.some((o) => !o.locked && o.key !== 'X' && hit(o, X)), 'X clear');
+      for (const m of p.moves) { const o = res.find((x) => x.key === m.key); ok(!res.some((x) => hit(x, o)), 'placed overlaps nothing'); }
+      eq(p.moves.length + p.spill.length, p.displaced);
+    }
+  });
+  test('shift absorb (random): shifts non-increasing and ≤ N, order and durations kept, no new overlap', () => {
+    let seed = 5;
+    const rnd = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+    for (let i = 0; i < 300; i++) {
+      const occs = [];
+      let t = 480;
+      for (let k = 0; k < 7; k++) { const s0 = t + 15 * rnd(5), e0 = s0 + 15 * (1 + rnd(6)); if (e0 > 1300) break; occs.push(ob('b' + k, '2027-01-04', s0, e0)); t = e0; }
+      const N = 15 * (1 + rnd(8));
+      const p = SW.planShift('2027-01-04', 480, N, 'absorb', sctx(occs));
+      const sh = occs.map((o) => { const m = p.moves.find((x) => x.key === o.key); return m ? m.to.start - o.start_min : 0; });
+      ok(sh.every((x, k) => x <= N && (k === 0 || x <= sh[k - 1])), 'non-increasing ≤ N: ' + sh);
+      const res = applyPlan(occs, p);
+      ok(res.every((o, k) => o.end_min - o.start_min === occs[k].end_min - occs[k].start_min && (k === 0 || o.start_min >= res[k - 1].end_min)), 'order, durations, no overlap');
+    }
+  });
+  test('shift: a locked block is a wall (spill after it, later blocks stay); fixed moves all; negative never before start', () => {
+    const occs = [ob('A', '2027-01-04', 540, 600), ob('B', '2027-01-04', 600, 660), ob('W', '2027-01-04', 690, 750, { locked: 1 }), ob('C', '2027-01-04', 780, 840)];
+    const p = SW.planShift('2027-01-04', 540, 60, 'absorb', sctx(occs));
+    eq([p.moves.map((m) => [m.key, m.to.start]), p.spill.map((x) => [x.key, x.to && x.to.start])], [[['A', 600]], [['B', 840]]]); // the 30 min after the wall is too short; after C
+    ok(!p.moves.some((m) => m.key === 'C'), 'after the wall stays');
+    const f = SW.planShift('2027-01-04', 0, 30, 'fixed', sctx([ob('A', '2027-01-04', 540, 600), ob('B', '2027-01-04', 720, 780)]));
+    eq(f.moves.map((m) => m.to.start), [570, 750]);
+    const n = SW.planShift('2027-01-04', 560, -60, 'fixed', sctx([ob('P', '2027-01-04', 500, 590), ob('A', '2027-01-04', 600, 660), ob('B', '2027-01-04', 700, 760)]));
+    eq(n.moves.map((m) => [m.key, m.to.start]), [['A', 590], ['B', 650]]);
+  });
+  test('free slots and partners', () => {
+    const occs = [ob('A', '2027-01-04', 420, 540), ob('B', '2027-01-04', 600, 1440)];
+    eq(SW.freeSlots(60, { date: '2027-01-04', min: 0 }, 3, sctx(occs), 3), [{ date: '2027-01-04', start: 540, end: 600 }, { date: '2027-01-05', start: 420, end: 480 }, { date: '2027-01-06', start: 420, end: 480 }]);
+    const ps = [ob('X', '2027-01-04', 540, 600), ob('same', '2027-01-04', 900, 960), ob('far', '2027-01-06', 540, 600), ob('long', '2027-01-04', 600, 720), ob('lk', '2027-01-04', 720, 780, { locked: 1 })];
+    eq(SW.suggestPartners(ps[0], ['2027-01-04', '2027-01-06'], sctx(ps), 3).map((o) => o.key), ['same', 'far', 'long']);
   });
 
   // ---------- ics export ----------

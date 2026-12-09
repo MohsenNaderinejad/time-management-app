@@ -158,6 +158,9 @@
     const slotOk = (v) => Number.isInteger(v) && v > 0 && v % (out.slot_min || 15) === 0;
     if (!slotOk(out.plan_chunk_min) || !slotOk(out.plan_chunk_max) || out.plan_chunk_min > out.plan_chunk_max) { out.plan_chunk_min = D0.plan_chunk_min; out.plan_chunk_max = D0.plan_chunk_max; }
     if (!['spread', 'asap'].includes(out.plan_strategy)) out.plan_strategy = D0.plan_strategy;
+    if (!['auto', 'anchor', 'exact', 'push'].includes(out.swap_mode)) out.swap_mode = D0.swap_mode;
+    if (!['ask', 'overlap', 'bump'].includes(out.on_overlap)) out.on_overlap = D0.on_overlap;
+    if (!['inbox', 'next_days'].includes(out.bump_overflow)) out.bump_overflow = D0.bump_overflow;
     if (!Array.isArray(out.weekend_days) || out.weekend_days.some((x) => !(Number.isInteger(x) && x >= 0 && x <= 6))) out.weekend_days = D0.weekend_days.slice();
     const rd = out.reminder_defaults;
     if (!rd || typeof rd !== 'object' || Array.isArray(rd) || Object.values(rd).some((l) => !Array.isArray(l) || l.some((o) => !(Number.isInteger(o) && o > 0)))) out.reminder_defaults = D0.reminder_defaults;
@@ -396,6 +399,45 @@
         const fits = RC().occurs(getRule(target), d2);
         updateRow('blocks', occ.id, Object.assign({}, patch, fits ? { rule_id: target, rule_date: d2 } : { rule_id: null, rule_date: null }, { updated_at: now() }));
       }
+    });
+  }
+
+  // ---------- Swap, bump, shift (PROMPTv3 9): one Plan, one transaction, one group ----------
+  // meta: { kind, reason, label, scope: 'only'|'following' }. Each move carries its occurrence (m.occ).
+  // Rows the plan writes get swap_group = the group id and moved_count + 1; app-made moves are side effects.
+  function commitPlan(plan, meta) {
+    return group({ kind: meta.kind, reason: meta.reason || 'manual', label: meta.label }, () => {
+      const gid = cur.id, ts = now();
+      if (meta.scope === 'following') {
+        for (const m of plan.moves) saveOccurrence(m.occ, { date: m.to.date, start_min: m.to.start, end_min: m.to.end }, 'following');
+        return gid;
+      }
+      const write = (o, patch, side) => {
+        if (o.id) return updateRow('blocks', o.id, Object.assign({ updated_at: ts }, patch), side);
+        return insertRow('blocks', Object.assign(pick(o, OCC_FIELDS), { status: 'planned', rule_id: o.rule_id, rule_date: o.rule_date, created_at: ts, updated_at: ts }, patch), side);
+      };
+      const place = (o, to, side) => write(o, { date: to.date, start_min: to.start, end_min: to.end, moved_count: (o.moved_count || 0) + 1, swap_group: gid }, side);
+      for (const m of plan.moves) place(m.occ, m.to, m.sideEffect);
+      for (const sp of plan.spill) {
+        const o = sp.occ;
+        if (sp.to) { place(o, sp.to, true); continue; }
+        // To the inbox: a block from a task returns that task to open; otherwise a new task keeps what the block knew.
+        const t = o.task_id && getTask(o.task_id);
+        if (t) updateRow('tasks', t.id, { status: 'open', updated_at: ts }, true);
+        else insertRow('tasks', { title: o.title, category_id: o.category_id || null, estimate_min: o.end_min - o.start_min, notes: o.notes || '', status: 'open',
+          sort_order: S.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM tasks').n, deadline_id: o.deadline_id || null, created_at: ts, updated_at: ts }, true);
+        if (o.rule_id) write(o, { status: 'cancelled', swap_group: gid }, true); // tombstone for a recurring occurrence
+        else deleteRow('blocks', o.id, true);
+      }
+      for (const e of plan.edits || []) write(e.occ, Object.assign({ swap_group: gid }, e.patch), false);
+      return gid;
+    });
+  }
+  // Lock or unlock a block (a recurring occurrence locks its whole series).
+  function setLocked(occ, locked) {
+    return group({ kind: 'edit', label: (locked ? 'Locked ' : 'Unlocked ') + q(occ.title) }, () => {
+      if (occ.rule_id) updateRow('recurrence_rules', occ.rule_id, { locked: locked ? 1 : 0, updated_at: now() });
+      else updateRow('blocks', occ.id, { locked: locked ? 1 : 0, updated_at: now() });
     });
   }
 
@@ -823,6 +865,7 @@
     listTasks, getTask, createTask, updateTask, deleteTask, taskHasBlocks,
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
+    commitPlan, setLocked,
     getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, materialize, isVirtual,
     extendDeadline, extensionsOf, childrenOf, ruleOfDeadline, instancesOf,
     termsInRange, termsAll, termCtx, coursesOf, sessionsInRange, overridesBetween, periodsBetween, sessionChange, closeDays, followsDay, deleteOverride, createSemester, saveAssessment, deleteAssessment,

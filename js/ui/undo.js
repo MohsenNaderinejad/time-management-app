@@ -15,14 +15,15 @@
   TB.bus.on('db:replaced', () => { undos = []; redos = []; }); // another file: these ids mean nothing there
 
   // Reverts gid (default: the newest action). → true when there was something to try.
-  function undo(gid) {
+  // sideOnly: Undo pushes only (keep my change, revert what the app moved).
+  function undo(gid, sideOnly) {
     if (gid == null) gid = undos[undos.length - 1];
     if (gid == null) return false;
     try {
-      const id = TB.repo.revert(gid);
+      const id = TB.repo.revert(gid, sideOnly);
       undos = undos.filter((x) => x !== gid);
       redos.push(id);
-      TB.toast.show({ text: 'Undone', action: { label: 'Redo', run: () => redo(id) } });
+      TB.toast.show({ text: sideOnly ? 'Pushes undone' : 'Undone', action: { label: 'Redo', run: () => redo(id) } });
     } catch (e) {
       TB.toast.show({ text: e.message, error: true });
     }

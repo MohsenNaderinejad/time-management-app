@@ -46,7 +46,21 @@
     placeEl(el, s, e, g);
     return el;
   }
+  // Alt-drag: the block under the pointer is the swap partner; its hint says Swap / Swap + push N / Locked.
+  function swapTarget(e) {
+    if (!e.altKey) return null;
+    const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.matches && x.matches('.cal-col .block[data-key]:not(.is-dragging):not(.is-ghost)'));
+    return el ? { el, occ: st.lastOccs.get(el.dataset.key) } : null;
+  }
+  function swapHint(t) {
+    for (const el of document.querySelectorAll('.block[data-swap-hint]')) if (!t || el !== t.el) { el.removeAttribute('data-swap-hint'); el.removeAttribute('data-swap'); }
+    if (!t || !t.occ || t.el.dataset.swapHint) return;
+    const f = TB.swapUI.fit(drag.occ, t.occ, TB.swapUI.ctx());
+    t.el.dataset.swap = f.kind;
+    t.el.dataset.swapHint = f.text;
+  }
   function clearGhosts() {
+    swapHint(null);
     for (const el of document.querySelectorAll('.block.is-ghost, .drag-ghost')) el.remove();
     for (const el of document.querySelectorAll('.cal-col.is-drop')) el.classList.remove('is-drop');
   }
@@ -162,6 +176,14 @@
       drag.cur = { date: drag.col.dataset.date, start_min: s, end_min: en };
       ghost(drag.col, s, en, g, 'New block');
     } else if (drag.mode === 'move') {
+      drag.swap = swapTarget(e);
+      swapHint(drag.swap);
+      drag.el.classList.toggle('is-swapping', !!drag.swap);
+      if (drag.swap) { // stay home so the target and its hint stay visible
+        if (drag.el.parentNode !== drag.col) drag.col.append(drag.el);
+        placeEl(drag.el, drag.occ.start_min, drag.occ.end_min, g);
+        return;
+      }
       const col = colAt(e.clientX, true);
       const dur = drag.occ.end_min - drag.occ.start_min;
       const s = clamp(snap(minAt(col, e.clientY, g) - drag.grab, g), g.dayStart, Math.max(g.dayStart, g.dayEnd - dur));
@@ -199,6 +221,7 @@
     cleanup(d);
     try { d.cap.releasePointerCapture(d.pid); } catch (_) { /* already released */ }
     if (!d.active) {
+      if (TB.swapUI.picking && d.occ) { TB.swapUI.choosePartner(d.occ); return; }
       if (d.touch) return tap(d);
       if (d.mode === 'create') st.select(null); // plain click on empty grid
       return;
@@ -209,11 +232,13 @@
       TB.blocks.openNew(d.cur);
     } else if (d.mode === 'task') {
       if (d.floater) d.floater.remove();
-      if (d.cur) TB.blocks.createFromTask(d.task, d.cur);
+      if (d.cur) TB.blocks.createFromTask(d.task, d.cur, { bump: e.shiftKey });
     } else {
       const o = d.occ, c = d.cur;
+      d.el.classList.remove('is-swapping');
+      if (d.mode === 'move' && e.altKey && d.swap && d.swap.occ) { TB.app.render(); TB.swapUI.run(o, d.swap.occ, { direct: true }); return; }
       if (c.date === o.date && c.start_min === o.start_min && c.end_min === o.end_min) return;
-      TB.blocks.applyChange(o, c).then((ok) => { if (!ok) TB.app.render(); });
+      TB.blocks.applyChange(o, c, { bump: e.shiftKey }).then((ok) => { if (!ok) TB.app.render(); });
     }
   });
 

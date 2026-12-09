@@ -55,6 +55,9 @@
       plan_chunk_min: num('set-chunkmin', s.plan_chunk_min, 15, 240, 15),
       plan_chunk_max: num('set-chunkmax', s.plan_chunk_max, 15, 480, 15),
       plan_strategy: select('set-strategy', s.plan_strategy, [['spread', 'Spread over the days'], ['asap', 'As soon as possible']]),
+      swap_mode: select('set-swapmode', s.swap_mode, [['auto', 'Automatic'], ['anchor', 'Swap start times, keep lengths'], ['exact', 'Swap exact slots'], ['push', 'Keep lengths, push what follows']]),
+      on_overlap: select('set-overlap', s.on_overlap, [['ask', 'Ask'], ['overlap', 'Allow the overlap'], ['bump', 'Bump the others']]),
+      bump_overflow: select('set-overflow', s.bump_overflow, [['inbox', 'Back to the inbox'], ['next_days', 'Next free time in 7 days']]),
       reminder_hour: select('set-remhour', s.reminder_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
       default_deadline_tz: select('set-dltz', s.default_deadline_tz, [...new Set(['Asia/Tehran', TB.tz.AOE, 'UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, s.default_deadline_tz])]
         .map((z) => [z, z === TB.tz.AOE ? 'AoE (UTC−12)' : TB.tz.label(z)])),
@@ -110,6 +113,9 @@
             field('set-chunkmin', 'Planned chunks from (min)', c.plan_chunk_min),
             field('set-chunkmax', 'Planned chunks up to (min)', c.plan_chunk_max),
             field('set-strategy', 'Plan backwards', c.plan_strategy),
+            field('set-swapmode', 'Swapping two blocks', c.swap_mode, 'Automatic: neighbors trade places, others swap start times; asks when that would overlap'),
+            field('set-overlap', 'When a moved block overlaps others', c.on_overlap, 'Shift-drop always bumps'),
+            field('set-overflow', 'A bumped block that no longer fits today goes', c.bump_overflow),
             field('set-remhour', 'All-day reminders at', c.reminder_hour, 'Timebox cannot alert you while it is closed: use Deadlines → Export to calendar, and your calendar app rings the reminders'),
             h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-workdays-label' }, 'Work days'),
               h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),
@@ -156,7 +162,7 @@
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const next = {};
-          for (const k in c) next[k] = ['theme', 'calendar', 'default_deadline_tz', 'plan_strategy'].includes(k) ? c[k].value : Number(c[k].value);
+          for (const k in c) next[k] = ['theme', 'calendar', 'default_deadline_tz', 'plan_strategy', 'swap_mode', 'on_overlap', 'bump_overflow'].includes(k) ? c[k].value : Number(c[k].value);
           for (const k of ['plan_window_start', 'plan_window_end']) if (c[k].value === '') next[k] = null;
           next.work_days = workBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => +b.dataset.wd);
           next.weekend_days = weekendBtns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => +b.dataset.weekend);

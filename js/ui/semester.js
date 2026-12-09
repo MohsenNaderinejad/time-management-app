@@ -62,15 +62,16 @@
     });
   }
 
-  // Block actions on a session (TB.blocks routes here): status changes write the exception; moves are refused
-  // (sessions are locked) with a way to the sheet.
+  // Block actions on a session (TB.blocks routes here, after "Locked (class). Move anyway?" for a move): both write
+  // this session's exception.
   function applyChange(occ, patch) {
     if (Object.keys(patch).length === 1 && patch.status) {
       act(() => R.sessionChange(occ.session, { status: patch.status === 'cancelled' ? 'skipped' : patch.status }, STATUS[patch.status] + ' "' + occ.title + '"'));
       return Promise.resolve(true);
     }
-    TB.toast.show({ text: 'Class sessions are fixed. Move one from its sheet.', action: { label: 'Move…', run: () => session(occ) } });
-    return Promise.resolve(false);
+    const to = { new_date: patch.date || occ.date, new_start: patch.start_min != null ? patch.start_min : occ.start_min, new_end: patch.end_min != null ? patch.end_min : occ.end_min };
+    act(() => { R.sessionChange(occ.session, to, 'Moved "' + occ.title + '" on ' + D.label(occ.session.orig_date || occ.date)); TB.undo.offer('Moved "' + occ.title + '" (this session only)'); });
+    return Promise.resolve(true);
   }
   function remove(occ) {
     act(() => { R.sessionChange(occ.session, { kind: 'cancel' }, 'Cancelled "' + occ.title + '" on ' + D.label(occ.date)); TB.undo.offer('"' + occ.title + '" cancelled on ' + D.label(occ.date)); });
