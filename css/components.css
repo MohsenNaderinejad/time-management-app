@@ -391,35 +391,68 @@ kbd, .kbd {
 [data-tier="critical"], [data-tier="overdue"] { --tier: var(--danger); }
 .sidebar-tabs { flex: 1; margin-right: var(--space-2); }
 .sidebar-tabs button { flex: 1; }
-.dl-toolbar { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+.dl-toolbar { display: flex; align-items: center; gap: var(--space-2); }
 .inbox-section-title.is-overdue { color: var(--danger); }
 .dl-group h3 { margin-top: var(--space-3); }
+/* Deadline rows (redesign 2026-12): one line + meta, one status pill, expand in place. */
+.dl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .deadline {
-  position: relative; display: flex; align-items: flex-start; gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); margin-bottom: var(--space-1);
-  background: var(--surface); border: 1px solid var(--border);
-  border-left: var(--block-border-w) solid var(--cat, var(--border-strong));
-  border-radius: var(--radius-md); box-shadow: var(--shadow-paper);
+  position: relative; border-radius: var(--radius-md);
+  border-left: 3px solid var(--cat, var(--border-strong));
+  background: var(--surface);
 }
+.deadline.is-open { box-shadow: var(--shadow-paper); outline: 1px solid var(--border); }
+.dl-row {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 48px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-2);
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: inherit;
+}
+.dl-row:hover { background: var(--surface-2); }
+.dl-row:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
+.dl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .deadline[data-tier="closed"] .deadline-title, .deadline[data-tier="past"] .deadline-title { color: var(--text-muted); text-decoration: line-through; }
-.dl-flag { color: var(--tier); margin-top: 2px; display: inline-flex; }
-.deadline-main { flex: 1; min-width: 0; cursor: pointer; }
-.deadline-title { font-size: var(--fs-13); font-weight: 600; overflow-wrap: anywhere; }
-.deadline-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 2px 0 var(--space-1); font-size: var(--fs-12); color: var(--text-muted); }
-.dl-chip { height: 20px; padding: 0 8px; color: var(--text); background: color-mix(in srgb, var(--tier) 16%, var(--surface)); }
-.dl-chip[data-tier="overdue"] { background: var(--danger); color: var(--on-danger); font-weight: 600; }
-.deadline-actions {
-  position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; padding: 2px;
-  border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-1);
-  opacity: 0; pointer-events: none; transition: opacity var(--transition);
+.dl-flag { color: var(--tier); display: inline-flex; flex: none; }
+.deadline-title { font-size: var(--fs-13); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deadline.is-open .deadline-title { white-space: normal; overflow-wrap: anywhere; }
+.deadline-meta { display: flex; gap: var(--space-2); font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deadline-meta > span { flex: none; }
+.deadline-meta > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.deadline.is-open .deadline-meta { flex-wrap: wrap; white-space: normal; }
+.dl-news { font-weight: 600; color: var(--warning-text, var(--text)); }
+.dl-news[data-slack="cant"] { color: var(--danger); }
+.dl-chip { flex: none; height: 22px; padding: 0 8px; white-space: nowrap; color: var(--text); background: color-mix(in srgb, var(--tier) 16%, var(--surface)); }
+.dl-chip[data-tier="overdue"] { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); font-weight: 600; }
+.dl-expand { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3) calc(var(--space-2) + 22px); font-size: var(--fs-13); }
+.dl-expand p { margin: 0; }
+.dl-due { color: var(--text-muted); }
+.deadline-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+@media (pointer: coarse) { .deadline-actions .btn { min-height: 44px; } }
+/* Group headers: a button that folds the group; counts as quiet numbers. */
+.dl-group { margin-top: var(--space-3); }
+.dl-group-head { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
+.dl-group-toggle {
+  flex: 1; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-1);
+  border: 0; background: none; border-radius: var(--radius-sm); cursor: pointer;
+  font: 600 var(--fs-12)/1 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); text-align: left;
 }
-.deadline:hover .deadline-actions, .deadline:focus-within .deadline-actions { opacity: 1; pointer-events: auto; }
-/* Touch: no hover, so the actions sit in a row under the text. */
-@media (pointer: coarse) {
-  .deadline { flex-wrap: wrap; }
-  .deadline-actions { position: static; flex-basis: 100%; justify-content: flex-end; opacity: 1; pointer-events: auto; box-shadow: none; background: none; }
-  .deadline-actions .btn { min-height: 44px; min-width: 44px; }
+.dl-group-toggle:hover { color: var(--text); }
+.dl-group-head.is-overdue .dl-group-toggle { color: var(--danger); }
+.dl-count { font-weight: 500; letter-spacing: 0; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--text-muted); }
+.dl-more { margin: 2px 0 0 var(--space-6); }
+.dl-active { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); font-size: var(--fs-12); }
+/* Disclosure menus (<details>): keyboard and screen-reader friendly without extra JS. */
+.dmenu { position: relative; }
+.dmenu > summary { list-style: none; cursor: pointer; }
+.dmenu > summary::-webkit-details-marker { display: none; }
+.menu-pop {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 220px;
+  display: flex; flex-direction: column; gap: 2px; padding: var(--space-2);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--menu-shadow);
 }
+.menu-pop .btn { justify-content: flex-start; }
+.menu-pop hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-1) 0; width: 100%; }
+.menu-label { font-size: var(--fs-12); color: var(--text-muted); margin-top: var(--space-1); }
+.menu-pop .select-sm { width: 100%; flex: none; }
 .dl-countdown { font: 600 var(--fs-24)/1.2 var(--font-serif); color: var(--tier); }
 .dl-notes { white-space: pre-line; }
 .dl-time-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
@@ -628,3 +661,12 @@ dialog.dlg.dlg-tall > .dlg-body { flex: 1; overflow-y: auto; }
 .ics-target { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .ics-target legend { font-size: var(--fs-13); font-weight: 600; margin-bottom: var(--space-1); }
 .ics-list { max-height: 32vh; overflow: auto; }
+.dl-menu { margin-left: auto; }
+
+/* Inbox rows (redesign 2026-12): flatter cards, one-line description, due as a right pill. */
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.task-list .task { margin-bottom: 0; box-shadow: none; border-top-color: transparent; border-right-color: transparent; border-bottom-color: transparent; border-left-width: 3px; padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.task-list .task:hover { background: var(--surface-2); }
+.task-list .task-desc { -webkit-line-clamp: 1; }
+.task-due { flex: none; align-self: center; height: 22px; padding: 0 8px; white-space: nowrap; background: var(--surface-2); color: var(--text-muted); }
+.task-due.is-late { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); font-weight: 600; }

@@ -29,6 +29,37 @@
     return n > 0 ? n : NaN;
   }
 
+  // Right-hand pill: "3d late", "Today", "Tomorrow", "Fri", "22 Dec".
+  function dueShort(due, today) {
+    const n = D.diffDays(today, due);
+    if (n < 0) return -n + 'd late';
+    if (n === 0) return 'Today';
+    if (n === 1) return 'Tomorrow';
+    if (n < 7) return D.DOW_SHORT[D.dow(due)];
+    return D.label(due).replace(/^\S+ /, ''); // drop the weekday
+  }
+  // Groups by due date, like the deadlines; folded state remembered on this device.
+  const TGROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['week', 'Next 7 days'], ['later', 'Later'], ['none', 'No date']];
+  const tfolded = new Set((() => { try { return JSON.parse(localStorage.getItem('tb.inbox.folded')) || []; } catch (_) { return []; } })());
+  function taskGroups(open) {
+    const today = D.today();
+    const key = (t) => !t.due_date ? 'none' : t.due_date < today ? 'overdue' : t.due_date === today ? 'today' : D.diffDays(today, t.due_date) <= 7 ? 'week' : 'later';
+    const by = new Map(TGROUPS.map(([k]) => [k, []]));
+    for (const t of open) by.get(key(t)).push(t);
+    for (const k of ['overdue', 'today', 'week', 'later']) by.get(k).sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0));
+    const used = TGROUPS.filter(([k]) => by.get(k).length);
+    if (used.length === 1 && used[0][0] === 'none') return [h('ul', { class: 'task-list' }, open.map(taskEl))]; // nothing dated: no headers
+    return used.map(([k, label]) => {
+      const isFold = tfolded.has(k);
+      const fold = () => { if (isFold) tfolded.delete(k); else tfolded.add(k); try { localStorage.setItem('tb.inbox.folded', JSON.stringify([...tfolded])); } catch (_) { /* private mode */ } render(); };
+      return h('section', { class: 'dl-group', 'data-group': k, 'aria-label': label },
+        h('div', { class: 'dl-group-head' + (k === 'overdue' ? ' is-overdue' : '') },
+          h('button', { type: 'button', class: 'dl-group-toggle', 'aria-expanded': String(!isFold), onclick: fold },
+            icon(isFold ? 'right' : 'down', 14), h('span', null, label), h('span', { class: 'dl-count num' }, String(by.get(k).length)))),
+        isFold ? null : h('ul', { class: 'task-list' }, by.get(k).map(taskEl)));
+    });
+  }
+
   function taskEl(t) {
     const c = st.cat(t.category_id);
     const today = D.today();
@@ -52,9 +83,10 @@
         t.priority ? h('span', { class: 'chip prio prio-' + t.priority, title: PRIORITY[t.priority] + ' priority' }, PRIORITY[t.priority]) : null,
         c ? h('span', null, c.name) : null,
         t.estimate_min ? h('span', { class: 'num' }, '~' + D.fmtDuration(t.estimate_min)) : null,
-        t.due_date ? h('span', { class: overdue ? 'overdue' : '' }, (overdue ? 'Overdue · ' : 'Due ') + D.label(t.due_date)) : null,
+        t.due_date && done ? h('span', null, 'Due ' + D.label(t.due_date)) : null,
         t.status === 'scheduled' ? h('span', { class: 'chip', style: { height: '18px' } }, 'Scheduled') : null,
         rule ? h('span', { class: 'task-repeat', title: 'Repeats: ' + TB.rrule.toText(rule) + (rule.mode === 'after_completion' ? ', after completion' : '') }, icon('repeat', 12), ' ', TB.rrule.toText(rule)) : null)),
+    t.due_date && !done ? h('span', { class: 'chip task-due num' + (overdue ? ' is-late' : ''), title: 'Due ' + D.label(t.due_date, { year: true }) }, dueShort(t.due_date, today)) : null,
     h('div', { class: 'task-actions' },
       rule && !done ? h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm task-skip', 'aria-label': 'Skip this time: ' + t.title, title: 'Skip this time (moves to the next date)', onclick: () => skip(t) }, icon('right')) : null,
       done ? null : h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Schedule ' + t.title, title: 'Schedule (keyboard alternative to dragging)', onclick: () => schedule(t) }, icon('calendar')),
@@ -241,15 +273,16 @@
       h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Hide sidebar', title: 'Hide (i)', onclick: toggle }, icon('x')));
     root.setAttribute('aria-label', tab === 'deadlines' ? 'Deadlines' : 'Inbox');
     if (tab === 'deadlines') {
-      root.replaceChildren(head, h('div', { class: 'sidebar-body' }, TB.deadlinesUI.panel()));
+      root.replaceChildren(resizeHandle(), head, h('div', { class: 'sidebar-body' }, TB.deadlinesUI.panel()));
       if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
       return;
     }
     root.replaceChildren(
+      resizeHandle(),
       head,
       h('div', { class: 'sidebar-body' },
         form,
-        open.length ? h('ul', null, open.map(taskEl)) : h('p', { class: 'empty' }, 'Nothing here. Add a task, or type one in quick-add with no time.'),
+        open.length ? taskGroups(open) : h('p', { class: 'empty' }, 'Nothing here. Add a task, or type one in quick-add with no time.'),
         done.length ? h('div', { class: 'inbox-section-title' },
           h('span', null, 'Done · ' + done.length),
           h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-expanded': String(showDone), onclick: () => { showDone = !showDone; render(); } }, showDone ? 'Hide' : 'Show')) : null,
@@ -274,6 +307,40 @@
     if (!isOpen) toggle();
   }
 
+  // Resizable side panel (desktop): drag the left edge, arrow keys on the handle, double-click resets. Remembered here.
+  const W_MIN = 280, W_MAX = 560, W_DEF = 320;
+  const clampW = (w) => Math.round(Math.max(W_MIN, Math.min(W_MAX, Math.min(w, window.innerWidth * 0.5))));
+  function setWidth(w, save) {
+    w = clampW(w);
+    document.getElementById('app').style.setProperty('--sidebar-w', w + 'px');
+    if (save) try { localStorage.setItem('tb.sidebarW', String(w)); } catch (_) { /* private mode */ }
+    return w;
+  }
+  function resizeHandle() {
+    const cur = () => root.getBoundingClientRect().width;
+    const el = h('div', { class: 'sidebar-resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Resize panel',
+      'aria-valuemin': String(W_MIN), 'aria-valuemax': String(W_MAX), 'aria-valuenow': String(Math.round(cur() || W_DEF)), title: 'Drag to resize · double-click to reset' });
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = cur();
+      document.body.classList.add('is-resizing');
+      const move = (ev) => setWidth(w0 + (x0 - ev.clientX), false);
+      const up = (ev) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); document.body.classList.remove('is-resizing'); el.setAttribute('aria-valuenow', String(setWidth(w0 + (x0 - ev.clientX), true))); };
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', up);
+    });
+    el.addEventListener('dblclick', () => el.setAttribute('aria-valuenow', String(setWidth(W_DEF, true))));
+    el.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0;
+      if (!d) return;
+      e.preventDefault();
+      el.setAttribute('aria-valuenow', String(setWidth(cur() + d, true)));
+    });
+    return el;
+  }
+
   function toggle() {
     const app = document.getElementById('app');
     const open = app.dataset.sidebar !== 'open';
@@ -286,6 +353,7 @@
 
   TB.bus.on('app:mounted', () => {
     root = document.getElementById('inbox');
+    try { const w = +localStorage.getItem('tb.sidebarW'); if (w && !TB.device.isPhone) setWidth(w, false); } catch (_) { /* private mode */ }
     const b = document.getElementById('btn-inbox');
     if (b) { b.append(icon('inbox')); b.addEventListener('click', toggle); b.setAttribute('aria-pressed', 'true'); }
     render();

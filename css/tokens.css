@@ -169,7 +169,7 @@
 /* ---------- 3. Component ---------- */
 :root {
   --topbar-h: 56px;
-  --sidebar-w: 288px;
+  --sidebar-w: 320px;
   --gutter-w: 56px;             /* hour labels column */
   --day-head-h: 52px;
   --slot-h: 20px;               /* height of one 15 min slot; JS reads this as pxPerMin = slot-h / 15 */

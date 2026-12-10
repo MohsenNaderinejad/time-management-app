@@ -132,5 +132,17 @@
       .then((v) => v === 'ok');
   const alert = (title, text) => choose({ title, text, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
 
+  // <details class="dmenu"> menus: close on a click outside, after picking a button inside, and on Escape.
+  document.addEventListener('click', (e) => {
+    for (const m of document.querySelectorAll('details.dmenu[open]')) {
+      if (!m.contains(e.target) || (e.target.closest('.menu-pop button') && m.contains(e.target))) m.removeAttribute('open');
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const m = document.activeElement && document.activeElement.closest && document.activeElement.closest('details.dmenu[open]');
+    if (m) { m.removeAttribute('open'); m.querySelector('summary').focus(); e.stopPropagation(); }
+  }, true);
+
   TB.dom = { h, qs, qsa, escape, icon, modal, choose, confirm, alert };
 })();

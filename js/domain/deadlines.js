@@ -67,6 +67,13 @@
 
   // When it is due, with its date: "Thu 10 Dec · 14:00" · "Thu 10 Dec · all day" in the local zone; from another zone
   // both clocks: "Sat 12 Dec 23:59 AoE · Sun 13 Dec 15:29 Tehran" (the second date only when it differs).
+  // The panel's compact pill: "8d late", "5h late", "19h 46m", "3 days left", "Fri · 9 days". Same tiers as chip().
+  function chipShort(d, now, zone) {
+    const c = chip(d, now, zone);
+    const m = /^overdue by (?:(\d+) days|(\d+)h \d+m)$/.exec(c);
+    if (m) return (m[1] ? m[1] + 'd' : m[2] + 'h') + ' late';
+    return c;
+  }
   function dueText(d, zone) {
     if (d.due_min == null) return D.label(d.due_date) + ' · all day';
     const T = instant(d), loc = TZ.wallOf(T, zone);
@@ -189,6 +196,6 @@
     return { blocks, short: Math.max(0, U - blocks.reduce((n, b) => n + b.end_min - b.start_min, 0)) };
   }
 
-  TB.deadlines = { KINDS, CLOSED, isOpen, instant, split, full, tier, localDue, chip, group, dueText,
+  TB.deadlines = { chipShort, KINDS, CLOSED, isOpen, instant, split, full, tier, localDue, chip, group, dueText,
     inW, bufferMin, planWindow, windowDays, merge, freeOf, slack, shownTier, planChunks };
 })();

@@ -117,35 +117,77 @@
   // ---------- Panel ----------
   let sortBy = 'due';   // 'due' | 'slack' | 'priority'
   let filter = '';      // '' | 'kind:<k>' | 'cat:<id>' | 'hard' | 'soft' | 'unplanned'
+  // Compact row (redesign 2026-12): one line + a quiet meta line, ONE status pill. Tap to expand details and
+  // actions inline; Details opens the full sheet. Slack only shows when it adds news (at risk / can't make it).
+  const expanded = new Set();
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* private mode */ } };
+  const recall = (k, v) => { try { return JSON.parse(localStorage.getItem(k)) || v; } catch (_) { return v; } };
+  const folded = new Set(recall('tb.dl.folded', []));
+  let overdueAll = false;
+  const OVERDUE_PEEK = 3;
+  // "Fri 11 Dec 23:59" in your zone; "Sun 13 Dec 23:59 AoE" when the deadline keeps another zone (yours shows expanded).
+  const dueShort = (d) => { const p = DL.dueText(d, zone()).split(' · '); return d.due_min == null ? p[0] : p.length > 1 && /\d\d:\d\d/.test(p[1]) && !/ /.test(p[1].trim()) ? p[0] + ' ' + p[1] : p[0]; };
   function rowEl(d, now, sl) {
     const t = DL.shownTier(DL.tier(d, now), sl);
     const c = st.cat(d.category_id);
-    const btn = (label, ic, run, cls) => h('button', { type: 'button', class: 'btn btn-ghost btn-sm' + (ic ? ' btn-icon' : '') + (cls ? ' ' + cls : ''), 'aria-label': label + ': ' + d.title, title: label, onclick: run }, ic ? icon(ic) : label);
+    const course = d.course_id && TB.sqlite.get('SELECT title FROM courses WHERE id = ?', [d.course_id]);
     const open = DL.isOpen(d);
-    return h('li', { class: 'deadline', 'data-deadline-id': String(d.id), 'data-tier': t, style: { '--cat': c ? c.color : null } },
-      h('span', { class: 'dl-flag', 'aria-hidden': 'true' }, icon('flag', 14)),
-      h('div', { class: 'deadline-main', onclick: () => detail(d) },
-        h('div', { class: 'deadline-title' }, d.title),
-        h('div', { class: 'deadline-meta' },
-          h('span', null, KIND_LABEL[d.kind]),
-          h('span', { class: 'num' }, DL.dueText(d, zone())),
-          d.hardness === 'soft' && !d.informational ? h('span', null, 'soft') : null,
-          d.informational ? h('span', null, 'info') : null,
-          c ? h('span', null, c.name) : null,
-          d.series_id ? h('span', { class: 'dl-repeat' }, icon('repeat', 12), repeatText(d)) : null,
-          extendedFrom(d) ? h('span', { class: 'dl-extended' }, extendedFrom(d)) : null,
-          stepsText(d) ? h('span', { class: 'dl-steps' }, stepsText(d)) : null),
-        h('div', { class: 'dl-time-row' },
-          h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': String(d.id), 'data-countdown-mode': 'chip' }, DL.chip(d, now, zone())),
-          open ? h('span', { class: 'dl-live num', 'data-countdown': String(d.id), 'data-countdown-mode': 'full', 'aria-hidden': 'true' }, '') : null),
-        open ? slackLine(sl) : null),
-      h('div', { class: 'deadline-actions' },
-        open && sl && sl.U ? btn('Plan', null, () => plan(d)) : null,
-        t === 'overdue' ? [btn('Submitted late', null, () => setStatus(d, 'submitted')), btn('Mark missed', null, () => setStatus(d, 'missed'))]
-          : open ? btn('Mark done', 'check', () => setStatus(d, 'done')) : btn('Reopen', null, () => setStatus(d, 'open')),
-        open && !d.informational ? btn('Extend…', null, () => extendDialog(d)) : null,
-        btn('Show on calendar', 'calendar', () => showOnCalendar(d)),
-        btn('Edit', 'edit', () => openDialog(d))));
+    const key = String(d.id);
+    const isX = expanded.has(key);
+    const late = t === 'overdue';
+    const news = open && !late && sl && (sl.state === 'at_risk' || sl.state === 'cant');
+    const btn = (label, ic, run, cls) => h('button', { type: 'button', class: 'btn btn-sm' + (cls ? ' ' + cls : ' btn-ghost'), 'aria-label': label + ': ' + d.title, title: label, onclick: run }, ic ? icon(ic, 14) : null, label);
+    const toggle = () => { if (isX) expanded.delete(key); else expanded.add(key); TB.inbox.render(); };
+    return h('li', { class: 'deadline' + (isX ? ' is-open' : ''), 'data-deadline-id': key, 'data-tier': t, style: { '--cat': c ? c.color : null } },
+      h('button', { type: 'button', class: 'deadline-main dl-row', 'aria-expanded': String(isX), onclick: toggle },
+        h('span', { class: 'dl-flag', 'aria-hidden': 'true' }, icon('flag', 14)),
+        h('span', { class: 'dl-text' },
+          h('span', { class: 'deadline-title' }, d.title),
+          h('span', { class: 'deadline-meta' },
+            h('span', { class: 'num' }, dueShort(d)),
+            course ? h('span', null, course.title) : c ? h('span', null, c.name) : null,
+            d.series_id ? h('span', { class: 'dl-repeat', title: repeatText(d) }, icon('repeat', 12), repeatText(d)) : null,
+            stepsText(d) ? h('span', { class: 'dl-steps' }, stepsText(d)) : null,
+            extendedFrom(d) ? h('span', { class: 'dl-extended' }, extendedFrom(d)) : null,
+            news ? h('span', { class: 'dl-news', 'data-slack': sl.state }, SLACK_LABEL[sl.state] + (sl.U ? ' · ' + D.fmtDuration(sl.U) + ' to plan' : '')) : null)),
+        h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': key, 'data-countdown-mode': 'short', title: DL.chip(d, now, zone()) }, DL.chipShort(d, now, zone()))),
+      isX ? h('div', { class: 'dl-expand' },
+        h('p', { class: 'dl-due' }, open ? h('span', { class: 'dl-live num', 'data-countdown': key, 'data-countdown-mode': 'full' }, '') : null, open ? ' · ' : '',
+          KIND_LABEL[d.kind], d.informational ? ' · info' : d.hardness === 'soft' ? ' · soft' : '',
+          d.tz !== zone() && d.due_min != null ? ' · ' + DL.dueText(d, zone()) : ''),
+        open && !late ? slackLine(sl) : null,
+        h('div', { class: 'deadline-actions' },
+          late ? [btn('Submitted late', 'check', () => setStatus(d, 'submitted'), 'btn-primary'), btn('Mark missed', null, () => setStatus(d, 'missed'))]
+            : open ? btn('Mark done', 'check', () => setStatus(d, 'done'), 'btn-primary') : btn('Reopen', null, () => setStatus(d, 'open')),
+          open && sl && sl.U ? btn('Plan', null, () => plan(d)) : null,
+          open && !d.informational ? btn('Extend…', null, () => extendDialog(d)) : null,
+          btn('Show on calendar', 'calendar', () => showOnCalendar(d)),
+          btn('Edit', 'edit', () => openDialog(d)),
+          btn('Details', null, () => detail(d)))) : null);
+  }
+  // One Undo for a whole group ("everything overdue was handed in late").
+  function bulk(list, status, label) {
+    act(() => {
+      R.group({ kind: 'edit', label: label + ' (' + list.length + ')' }, () => { for (const d of list) R.updateDeadline(d.id, { status }); });
+      TB.undo.offer(label + ': ' + list.length);
+    });
+  }
+  function groupEl(k, label, list, now, slacks) {
+    const isFold = folded.has(k);
+    const fold = () => { if (isFold) folded.delete(k); else folded.add(k); store('tb.dl.folded', [...folded]); TB.inbox.render(); };
+    const peek = k === 'overdue' && !overdueAll && list.length > OVERDUE_PEEK + 1;
+    const shown = peek ? list.slice(0, OVERDUE_PEEK) : list;
+    return h('section', { class: 'dl-group', 'data-group': k, 'aria-label': label },
+      h('div', { class: 'dl-group-head' + (k === 'overdue' ? ' is-overdue' : '') },
+        h('button', { type: 'button', class: 'dl-group-toggle', 'aria-expanded': String(!isFold), onclick: fold },
+          icon(isFold ? 'right' : 'down', 14), h('span', null, label), h('span', { class: 'dl-count num' }, String(list.length))),
+        k === 'overdue' && list.length > 1 ? h('details', { class: 'dmenu dl-bulk' },
+          h('summary', { class: 'btn btn-ghost btn-sm', 'aria-label': 'Actions for all overdue' }, icon('more', 14)),
+          h('div', { class: 'menu-pop', role: 'menu' },
+            h('button', { type: 'button', class: 'btn btn-ghost btn-sm', role: 'menuitem', id: 'dl-bulk-submitted', onclick: () => bulk(list.filter((d) => !d.informational), 'submitted', 'Marked handed in late') }, 'Mark all handed in late'),
+            h('button', { type: 'button', class: 'btn btn-ghost btn-sm', role: 'menuitem', id: 'dl-bulk-missed', onclick: () => bulk(list.filter((d) => !d.informational), 'missed', 'Marked missed') }, 'Mark all missed'))) : null),
+      isFold ? null : h('ul', { class: 'dl-list' }, shown.map((d) => rowEl(d, now, slacks.get(d.id)))),
+      !isFold && peek ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm dl-more', id: 'dl-more-overdue', onclick: () => { overdueAll = true; TB.inbox.render(); } }, 'Show ' + (list.length - OVERDUE_PEEK) + ' more') : null);
   }
 
   function filterSelect(all) {
@@ -190,27 +232,33 @@
       const open = [...by.entries()].filter(([k]) => k !== 'closed').flatMap(([, l]) => l).sort((a, b) => a.due_ts - b.due_ts);
       const ps = R.listProjects().filter((p) => open.some((d) => d.project_id === p.id));
       return ps.map((p) => [p.title, open.filter((d) => d.project_id === p.id)]).concat([['No project', open.filter((d) => !d.project_id)]]).filter(([, l]) => l.length)
-        .map(([label, l]) => h('section', { class: 'dl-group', 'aria-label': label }, h('h3', { class: 'inbox-section-title' }, h('span', null, label + ' · ' + l.length)),
-          h('ul', null, l.map((d) => rowEl(d, now, slacks.get(d.id))))));
+        .map(([label, l]) => groupEl('proj:' + label, label, l, now, slacks));
     };
-    const sections = sortBy === 'project' ? projGroups() : GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) =>
-      h('section', { class: 'dl-group', 'aria-label': label },
-        h('h3', { class: 'inbox-section-title' + (k === 'overdue' ? ' is-overdue' : '') }, h('span', null, label + ' · ' + by.get(k).length)),
-        h('ul', null, by.get(k).map((d) => rowEl(d, now, slacks.get(d.id))))));
+    const sections = sortBy === 'project' ? projGroups() : GROUPS.filter(([k]) => by.get(k).length).map(([k, label]) => groupEl(k, label, by.get(k), now, slacks));
     const sortSel = h('select', { class: 'select select-sm', id: 'dl-sort', 'aria-label': 'Sort deadlines' },
       [['due', 'By due time'], ['slack', 'Least slack first'], ['priority', 'By priority'], ['project', 'By project']].map(([v, l]) => h('option', { value: v, selected: v === sortBy }, l)));
     sortSel.addEventListener('change', () => { sortBy = sortSel.value; TB.inbox.render(); });
+    const fsel = all.length ? filterSelect(all) : null;
+    const active = [sortBy !== 'due' ? sortSel.selectedOptions[0].textContent : null, filter && fsel ? fsel.selectedOptions[0].textContent : null].filter(Boolean);
     return [
       h('div', { class: 'dl-toolbar' },
-        all.length ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-export', onclick: exportDialog, title: 'Put deadlines and their reminders in your phone or computer calendar' }, icon('download', 14), 'Export to calendar') : null,
-        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-import', onclick: () => importDialog('deadlines'), title: 'Add deadlines or holidays from an .ics file' }, icon('upload', 14), 'Import'),
-        h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'dl-new', onclick: () => openDialog(null) }, icon('plus', 14), 'New deadline')),
-      all.length ? h('div', { class: 'dl-toolbar dl-sortbar' }, sortSel, filterSelect(all)) : null,
+        h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'dl-new', onclick: () => openDialog(null) }, icon('plus', 14), 'New deadline'),
+        h('span', { class: 'spacer' }),
+        h('details', { class: 'dmenu dl-menu' },
+          h('summary', { class: 'btn btn-ghost btn-sm', 'aria-label': 'View, import and export', title: 'Sort, filter, import, export' }, icon('more', 16)),
+          h('div', { class: 'menu-pop menu-pop-wide', role: 'menu' },
+            h('label', { class: 'menu-label', for: 'dl-sort' }, 'Sort'), sortSel,
+            fsel ? [h('label', { class: 'menu-label', for: 'dl-filter' }, 'Show'), fsel] : null,
+            h('hr'),
+            all.length ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', role: 'menuitem', id: 'dl-export', onclick: exportDialog }, icon('download', 14), 'Export to calendar…') : null,
+            h('button', { type: 'button', class: 'btn btn-ghost btn-sm', role: 'menuitem', id: 'dl-import', onclick: () => importDialog('deadlines') }, icon('upload', 14), 'Import a calendar file…')))),
+      active.length ? h('div', { class: 'dl-active' }, h('span', { class: 'muted' }, 'Showing: '), active.join(' · '), ' ',
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-reset-view', onclick: () => { sortBy = 'due'; filter = ''; TB.inbox.render(); } }, 'Reset')) : null,
       shown ? sections : h('p', { class: 'empty' }, filter ? 'Nothing matches this filter.' : 'Nothing due. Try typing "HW3 {sun 23:59} ~4h" in quick-add.'),
-      closed.length ? h('div', { class: 'inbox-section-title' },
-        h('span', null, 'Closed · ' + closed.length),
-        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-expanded': String(showClosed), onclick: () => { showClosed = !showClosed; TB.inbox.render(); } }, showClosed ? 'Hide' : 'Show')) : null,
-      showClosed && closed.length ? h('ul', null, closed.map((d) => rowEl(d, now, null))) : null,
+      closed.length ? h('section', { class: 'dl-group', 'data-group': 'closed' }, h('div', { class: 'dl-group-head' },
+        h('button', { type: 'button', class: 'dl-group-toggle', 'aria-expanded': String(showClosed), onclick: () => { showClosed = !showClosed; TB.inbox.render(); } },
+          icon(showClosed ? 'down' : 'right', 14), h('span', null, 'Closed'), h('span', { class: 'dl-count num' }, String(closed.length)))),
+        showClosed ? h('ul', { class: 'dl-list' }, closed.map((d) => rowEl(d, now, null))) : null) : null,
     ];
   }
   const openCount = () => R.listDeadlines().filter(DL.isOpen).length;

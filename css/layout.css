@@ -133,3 +133,12 @@
     box-shadow: var(--shadow-2);
   }
 }
+
+/* Side panel resize handle (desktop): a 8px grab strip on the left edge, a line on hover/focus. */
+.sidebar { position: relative; }
+.sidebar-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 5; touch-action: none; }
+.sidebar-resize::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background var(--transition); }
+.sidebar-resize:hover::after, .sidebar-resize:focus-visible::after, .is-resizing .sidebar-resize::after { background: var(--accent); }
+.sidebar-resize:focus-visible { outline: none; }
+body.is-resizing { cursor: col-resize; user-select: none; }
+@media (max-width: 900px) { .sidebar-resize { display: none; } }
