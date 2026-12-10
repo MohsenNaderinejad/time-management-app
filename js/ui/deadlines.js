@@ -149,19 +149,20 @@
     const news = open && !late && sl && (sl.state === 'at_risk' || sl.state === 'cant');
     const btn = (label, ic, run, cls) => h('button', { type: 'button', class: 'btn btn-sm' + (cls ? ' ' + cls : ' btn-ghost'), 'aria-label': label + ': ' + d.title, title: label, onclick: run }, ic ? icon(ic, 14) : null, label);
     const toggle = () => { if (isX) expanded.delete(key); else expanded.add(key); TB.inbox.render(); };
-    return h('li', { class: 'deadline' + (isX ? ' is-open' : ''), 'data-deadline-id': key, 'data-tier': t, style: { '--cat': c ? c.color : null } },
+    return h('li', { class: 'deadline' + (isX ? ' is-open' : ''), 'data-deadline-id': key, 'data-tier': t, 'data-prio': String(d.priority), style: { '--cat': c ? c.color : null } },
       h('button', { type: 'button', class: 'deadline-main dl-row', 'aria-expanded': String(isX), onclick: toggle },
         dateTile(d),
         h('span', { class: 'dl-text' },
-          h('span', { class: 'deadline-title' }, d.title),
+          h('span', { class: 'deadline-title' }, d.priority === 1 && open ? h('span', { class: 'dl-prio', role: 'img', 'aria-label': 'Highest priority', title: 'Highest priority' }, icon('flag', 13)) : null, d.title),
           h('span', { class: 'deadline-meta' },
             h('span', { class: 'num' }, dueShort(d)),
-            h('span', null, [course ? course.title : c ? c.name : null, KIND_LABEL[d.kind]].filter(Boolean).join(' · ')),
+            h('span', null, c ? h('i', { class: 'cat-dot', 'aria-hidden': 'true' }) : null, [course ? course.title : c ? c.name : null, KIND_LABEL[d.kind]].filter(Boolean).join(' · ')),
             d.series_id ? h('span', { class: 'dl-repeat', title: repeatText(d) }, icon('repeat', 12), repeatText(d)) : null,
             stepsText(d) ? h('span', { class: 'dl-steps' }, stepsText(d)) : null,
             extendedFrom(d) ? h('span', { class: 'dl-extended' }, extendedFrom(d)) : null,
             news ? h('span', { class: 'dl-news', 'data-slack': sl.state }, SLACK_LABEL[sl.state] + (sl.U ? ' · ' + D.fmtDuration(sl.U) + ' to plan' : '')) : null)),
-        h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': key, 'data-countdown-mode': 'short', title: DL.chip(d, now, zone()) }, DL.chipShort(d, now, zone()))),
+        h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': key, 'data-countdown-mode': 'short', title: DL.chip(d, now, zone()) }, DL.chipShort(d, now, zone())),
+        h('span', { class: 'dl-caret', 'aria-hidden': 'true' }, icon('down', 16))),
       isX ? h('div', { class: 'dl-expand' },
         h('p', { class: 'dl-due' }, open ? [h('span', { class: 'dl-live num', 'data-countdown': key, 'data-countdown-mode': 'full' }, ''), late ? '' : ' left'] : null,
           d.informational ? ' · for information' : d.hardness === 'soft' ? ' · soft deadline' : '',
@@ -172,9 +173,9 @@
             : open ? btn('Mark done', 'check', () => setStatus(d, 'done'), 'btn-primary') : btn('Reopen', null, () => setStatus(d, 'open')),
           open && sl && sl.U ? btn('Plan', null, () => plan(d)) : null,
           open && !d.informational ? btn('Extend…', null, () => extendDialog(d)) : null,
-          btn('Show on calendar', 'calendar', () => showOnCalendar(d)),
           btn('Edit', 'edit', () => openDialog(d)),
-          btn('Details', null, () => detail(d)))) : null);
+          btn('Details', 'right', () => detail(d)),
+          btn('Show on calendar', 'calendar', () => showOnCalendar(d)))) : null);
   }
   // One Undo for a whole group ("everything overdue was handed in late").
   function bulk(list, status, label) {
@@ -805,7 +806,7 @@
   // Month: up to 2 flag chips, then +N.
   function monthChips(list) {
     if (!list.length) return null;
-    return h('div', { class: 'dl-month' }, list.slice(0, 2).map((p) => h('span', { class: 'dl-month-chip', 'data-tier': p.tier }, icon('flag', 10), h('span', null, p.d.title))),
+    return h('div', { class: 'dl-month' }, list.slice(0, 2).map((p) => h('span', { class: 'dl-month-chip', 'data-tier': p.tier, title: ariaOf(p) }, icon('flag', 10), h('span', null, p.d.title))),
       list.length > 2 ? h('span', { class: 'month-more' }, '+' + (list.length - 2)) : null);
   }
 

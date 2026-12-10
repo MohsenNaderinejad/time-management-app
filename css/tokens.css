@@ -76,7 +76,8 @@
 }
 
 /* ---------- 2. Semantic (dark "Night" is the default) ---------- */
-:root {
+/* Theme selectors are not tied to :root so a settings swatch with data-theme="…" previews its theme. */
+:root, [data-theme="dark"] {
       color-scheme: dark;
       --bg: var(--night-950);
       --surface: var(--night-900);
@@ -96,6 +97,7 @@
       --on-danger: var(--night-950);
       --success: var(--mint-400);
       --warning: var(--amber-400);
+      --info: #7cb4ff;
       --now: var(--rose-400);
       --focus-ring: var(--iris-300);
       --scrim: rgb(2 4 10 / .62);
@@ -106,7 +108,7 @@
       --tint-done: 10%;
 }
 
-:root[data-theme="light"] {
+[data-theme="light"] {
     color-scheme: light;
     --bg: var(--mist-100);
     --surface: var(--white);
@@ -126,6 +128,7 @@
     --on-danger: var(--white);
     --success: var(--mint-600);
     --warning: var(--amber-600);
+    --info: #1f5fd1;
     --now: var(--rose-600);
     --focus-ring: var(--iris-600);
     --scrim: rgb(15 23 42 / .4);
@@ -158,6 +161,7 @@
     --on-danger: var(--white);
     --success: var(--mint-600);
     --warning: var(--amber-600);
+    --info: #1f5fd1;
     --now: var(--rose-600);
     --focus-ring: var(--iris-600);
     --scrim: rgb(15 23 42 / .4);
@@ -167,6 +171,58 @@
     --tint: 16%;
     --tint-done: 7%;
   }
+}
+
+/* More dark themes: only surfaces, text and accent change; status colors come from Night. */
+[data-theme="black"] {
+  --bg: #000000; --surface: #0a0a0b; --surface-2: #141416; --surface-3: #1f1f22;
+  --border: #1c1c1f; --border-strong: #2f2f33;
+  --text: #ededed; --text-muted: #a3a3a8; --text-faint: #8e8e94;
+  --accent: var(--iris-400); --accent-hover: var(--iris-300); --on-accent: #000000;
+  --accent-soft: color-mix(in srgb, var(--iris-400) 14%, #0a0a0b);
+}
+[data-theme="forest"] {
+  --bg: #0a110e; --surface: #0f1915; --surface-2: #15221d; --surface-3: #1d2d26;
+  --border: #1a2721; --border-strong: #2a3d35;
+  --text: #e3efe8; --text-muted: #9db4a8; --text-faint: #87a194;
+  --accent: #5ed3a4; --accent-hover: #86e3bd; --on-accent: #0a110e; --focus-ring: #86e3bd;
+  --accent-soft: color-mix(in srgb, #5ed3a4 13%, #0f1915);
+}
+[data-theme="dusk"] {
+  --bg: #120e16; --surface: #19141f; --surface-2: #211a29; --surface-3: #2b2234;
+  --border: #241d2c; --border-strong: #3a2f46;
+  --text: #efe7f1; --text-muted: #b5a7bc; --text-faint: #9f91a7;
+  --accent: #ffb38a; --accent-hover: #ffc9a8; --on-accent: #120e16; --focus-ring: #ffc9a8;
+  --accent-soft: color-mix(in srgb, #ffb38a 12%, #19141f);
+}
+[data-theme="crimson"] {
+  --bg: #130a0c; --surface: #1b1013; --surface-2: #24161a; --surface-3: #2f1d22;
+  --border: #2a191d; --border-strong: #44292f;
+  --text: #f3e6e8; --text-muted: #bda5a9; --text-faint: #a78e92;
+  --accent: #f59aa6; --accent-hover: #f8b5be; --on-accent: #130a0c; --focus-ring: #f8b5be;
+  --accent-soft: color-mix(in srgb, #f59aa6 12%, #1b1013);
+}
+[data-theme="espresso"] {
+  --bg: #13100c; --surface: #1a1511; --surface-2: #231c16; --surface-3: #2d251d;
+  --border: #29211a; --border-strong: #42362b;
+  --text: #f0e8df; --text-muted: #baa999; --text-faint: #a49383;
+  --accent: #e0a96d; --accent-hover: #ebc08f; --on-accent: #13100c; --focus-ring: #ebc08f;
+  --accent-soft: color-mix(in srgb, #e0a96d 12%, #1a1511);
+}
+[data-theme="violet"] {
+  --bg: #0f0b17; --surface: #161021; --surface-2: #1e162c; --surface-3: #281e39;
+  --border: #231a32; --border-strong: #3a2d50;
+  --text: #ece6f6; --text-muted: #afa4c4; --text-faint: #998daf;
+  --accent: #b69cff; --accent-hover: #cbb8ff; --on-accent: #0f0b17; --focus-ring: #cbb8ff;
+  --accent-soft: color-mix(in srgb, #b69cff 13%, #161021);
+}
+/* Ubuntu-like: aubergine surfaces, Ubuntu orange accent. */
+[data-theme="ubuntu"] {
+  --bg: #1d0a17; --surface: #270e1f; --surface-2: #311428; --surface-3: #3d1b33;
+  --border: #37162d; --border-strong: #552848;
+  --text: #f6ecf2; --text-muted: #c8adbe; --text-faint: #b296a8;
+  --accent: #f0673a; --accent-hover: #f58a64; --on-accent: #1d0a17; --focus-ring: #f58a64;
+  --accent-soft: color-mix(in srgb, #f0673a 14%, #270e1f);
 }
 
 /* ---------- 3. Component ---------- */
@@ -180,8 +236,9 @@
   --control-h: 36px;
   --control-h-sm: 30px;
   --control-radius: var(--radius-md);
-  --control-bg: var(--surface);
-  --control-border: var(--border-strong);
+  /* Controls must read as clickable (NN/g: borderless flat controls are weak signifiers): a visible edge in every theme. */
+  --control-bg: var(--surface-2);
+  --control-border: color-mix(in srgb, var(--text) 26%, var(--surface));
 
   --btn-primary-bg: var(--accent);
   --btn-primary-bg-hover: var(--accent-hover);

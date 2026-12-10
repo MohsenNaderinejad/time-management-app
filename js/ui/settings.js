@@ -22,7 +22,7 @@
     if (!int(s.day_end_hour) || s.day_end_hour <= s.day_start_hour || s.day_end_hour > 24) return 'Day end must be after day start and at most 24.';
     if (![15, 30].includes(s.slot_min)) return 'Slot must be 15 or 30 minutes.';
     if (!int(s.week_start) || s.week_start < 0 || s.week_start > 6) return 'Week start must be a weekday.';
-    if (!['light', 'dark', 'system'].includes(s.theme)) return 'Unknown theme.';
+    if (!THEMES.some(([id]) => id === s.theme)) return 'Unknown theme.';
     if (!['gregorian', 'persian'].includes(s.calendar)) return 'Unknown calendar.';
     if (!int(s.default_block_min) || s.default_block_min < 15 || s.default_block_min > 240 || s.default_block_min % s.slot_min) return 'Default block length must be 15–240 and a multiple of the slot (' + s.slot_min + ' min).';
     if (!int(s.pomodoro_work_min) || s.pomodoro_work_min < 5 || s.pomodoro_work_min > 90) return 'Focus length must be 5–90 minutes.';
@@ -37,10 +37,26 @@
     return '';
   }
 
+  // [id, label]. Each id is a [data-theme] block in css/tokens.css.
+  const THEMES = [['dark', 'Night'], ['light', 'Light'], ['system', 'Match device'], ['black', 'Black'], ['forest', 'Forest'], ['dusk', 'Dusk'],
+    ['crimson', 'Crimson'], ['espresso', 'Espresso'], ['violet', 'Violet'], ['ubuntu', 'Ubuntu']];
+
+  // Theme cards: each card renders with its own theme's tokens, so the preview is the real colors.
+  function themePicker(current) {
+    const box = h('div', { class: 'theme-grid', role: 'radiogroup', 'aria-label': 'Theme' }, THEMES.map(([id, label]) =>
+      h('label', { class: 'theme-card' },
+        h('input', { type: 'radio', name: 'set-theme', value: id, checked: id === current, class: 'sr-only' }),
+        h('span', { class: 'theme-swatch', 'data-theme': id === 'system' ? 'light' : id, 'aria-hidden': 'true' },
+          h('span', { class: 'theme-swatch-bar' }), h('span', { class: 'theme-swatch-line' }), h('span', { class: 'theme-swatch-dot' })),
+        h('span', { class: 'theme-name' }, label))));
+    Object.defineProperty(box, 'value', { get: () => (box.querySelector('input:checked') || {}).value || 'dark' });
+    return box;
+  }
+
   function open() {
     const s = st.settings;
     const c = {
-      theme: select('set-theme', s.theme, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match device']]),
+      theme: themePicker(s.theme),
       calendar: select('set-calendar', s.calendar, [['gregorian', 'Gregorian (Persian dates shown small)'], ['persian', 'Persian · Solar Hijri (Gregorian shown small)']]),
       day_start_hour: select('set-start', s.day_start_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
       day_end_hour: select('set-end', s.day_end_hour, range(1, 24).map((x) => [x, D.fmtMin(x * 60)])),
@@ -73,7 +89,7 @@
       onclick: (e) => e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')),
     }, D.DOW_SHORT[wd].slice(0, 2)));
     // Theme previews immediately; Cancel puts it back.
-    c.theme.addEventListener('change', () => { document.documentElement.dataset.theme = c.theme.value; });
+    c.theme.addEventListener('change', () => st.applyTheme(c.theme.value));
     const err = h('p', { class: 'field-error', role: 'alert' });
     const importInput = h('input', { type: 'file', accept: '.sqlite,.db', hidden: true });
     const snapList = h('ul', { class: 'snap-list' }, h('li', { class: 'muted' }, 'Loading…'));
@@ -98,8 +114,8 @@
         const card = (title, hint, ...kids) => h('section', { class: 'pane-card', title: hint || null }, h('h4', null, title), ...kids);
         const panes = {
           general: h('div', null, paneHead('General'),
+            h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Theme'), c.theme),
             h('div', { class: 'settings-grid' },
-              field('set-theme', 'Theme', c.theme, 'Previews now; Cancel puts it back'),
               field('set-calendar', 'Main calendar', c.calendar, 'Titles, month view and dates use it; the other calendar stays visible next to it'),
               field('set-default', 'Default block length (min)', c.default_block_min, 'For quick-add times and inbox tasks without an estimate'),
               field('set-work', 'Focus length (min)', c.pomodoro_work_min),
@@ -180,7 +196,7 @@
             dlg.close('ok');
           } catch (ex) { err.textContent = ex.message; }
         });
-        dlg.addEventListener('close', () => { if (dlg.returnValue !== 'ok') document.documentElement.dataset.theme = st.settings.theme; });
+        dlg.addEventListener('close', () => { if (dlg.returnValue !== 'ok') st.applyTheme(st.settings.theme); });
         dlg.append(form, h('div', { class: 'dlg-foot' }, err, h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
           h('button', { type: 'submit', class: 'btn btn-primary', form: 'set-form' }, 'Save settings')));

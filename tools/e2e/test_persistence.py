@@ -16,7 +16,7 @@ T.check("onboarding: create / open / import buttons", labels == ["Create new dat
 
 c.js("[...document.querySelectorAll('.onboarding-card button')].find(b=>b.textContent.includes('Create')).click()")
 c.wait("!document.getElementById('app').hidden")
-T.check("create: 8 seed categories", c.js("TB.repo.listCategories().map(c=>c.slug).join(',')") == "soc,algo,os,graph,bio,rl,personal,other")
+T.check("create: 5 neutral seed categories", c.js("TB.repo.listCategories().map(c=>c.slug).join(',')") == "study,work,health,personal,other")
 T.check("create: settings defaults", c.js("TB.repo.getSettings().day_start_hour === 7 && TB.repo.getSettings().slot_min === 15 && TB.repo.getSettings().week_start === 1"))
 
 c.js("TB.repo.createBlock({date: TB.dates.today(), start_min: 540, end_min: 600, title: 'Test block'})")

@@ -47,7 +47,7 @@ AUDIT = r"""
 """
 T = Checks("contrast")
 c = boot()
-for theme in ["light", "dark"]:
+for theme in ["light", "dark", "black", "forest", "dusk", "crimson", "espresso", "violet", "ubuntu"]:
     c.js(f"TB.repo.setSettings({{theme:'{theme}'}})"); time.sleep(0.3)
     for view in ["week", "month", "day"]:
         c.js(f"TB.state.setView('{view}')"); time.sleep(0.3)

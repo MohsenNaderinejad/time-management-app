@@ -48,6 +48,17 @@ def app_url():
     return base_url() + "index.html"
 
 
+# The suites were written against these 8 categories (ids 1-8); new files start with a neutral set instead.
+DEMO_CATEGORIES = r"""
+(() => {
+  TB.sqlite.run('DELETE FROM categories');
+  [['Internship/SOC', 'soc', '#e5484d'], ['Algorithm Design', 'algo', '#3b82f6'], ['Operating Systems', 'os', '#0d9488'], ['Graph Theory', 'graph', '#8b5cf6'],
+   ['Bioinformatics', 'bio', '#22a046'], ['RL Research', 'rl', '#d97706'], ['Personal', 'personal', '#e0478a'], ['Other', 'other', '#64748b']]
+    .forEach(([n, s, col], i) => TB.sqlite.run('INSERT INTO categories (id, name, slug, color, sort_order, created_at) VALUES (?,?,?,?,?,?)', [i + 1, n, s, col, i, TB.dates.stamp()]));
+  TB.bus.emit('data:changed');
+})()
+"""
+
 SEED = r"""
 (() => {
   const D = TB.dates, t = D.today(), ws = D.startOfWeek(t, 1), R = TB.repo;
@@ -87,6 +98,7 @@ def boot(seed=True, width=1400, height=900, theme=None):
     open_fs_panel(c)
     c.js("[...document.querySelectorAll('.onboarding-card button')].find(b=>b.textContent.includes('Create')).click()")
     c.wait("!document.getElementById('app').hidden")
+    c.js(DEMO_CATEGORIES)
     if seed:
         c.js(SEED)
     if theme:

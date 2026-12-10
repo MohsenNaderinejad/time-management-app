@@ -47,7 +47,7 @@
         total ? h('span', { class: 'month-total' }, D.fmtHours(total)) : null),
       shown.map((c) => {
         const cat = st.cat(c.category_id);
-        return h('div', { class: 'month-bar', style: { '--cat': cat ? cat.color : null } },
+        return h('div', { class: 'month-bar', title: (cat ? cat.name : 'Uncategorized') + ' · ' + D.fmtDuration(c.minutes), style: { '--cat': cat ? cat.color : null } },
           h('i', { style: { width: Math.max(8, (c.minutes / maxDay) * 100) + '%' } }),
           h('span', null, (cat ? cat.name : 'Uncategorized')));
       }),

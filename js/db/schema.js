@@ -388,13 +388,11 @@ WHERE EXISTS (SELECT 1 FROM assessments a JOIN courses c ON c.id = a.course_id
     grade_scale: { max: 20, pass: 10 }, grade_targets: {}, // grades (8.7): Iran's 0 to 20; target per course id
   };
 
+  // Neutral starter set for anyone's new file; an existing file keeps its own categories.
   const SEED_CATEGORIES = [
-    ['Internship/SOC', 'soc', '#e5484d'],
-    ['Algorithm Design', 'algo', '#3b82f6'],
-    ['Operating Systems', 'os', '#0d9488'],
-    ['Graph Theory', 'graph', '#8b5cf6'],
-    ['Bioinformatics', 'bio', '#22a046'],
-    ['RL Research', 'rl', '#d97706'],
+    ['Study', 'study', '#3b82f6'],
+    ['Work', 'work', '#e5484d'],
+    ['Health', 'health', '#22a046'],
     ['Personal', 'personal', '#e0478a'],
     ['Other', 'other', '#64748b'],
   ];

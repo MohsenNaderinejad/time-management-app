@@ -132,7 +132,7 @@ T.check('week 1 = Sat 19 Sep', '19 Sep' in J("document.getElementById('sw-week1'
 e = nxt(); T.check('step 2 ok', e == '', e)
 sv('#sw-ps0', '1405/07/11'); sv('#sw-pe0', '1405/07/15'); sv('#sw-ps1', '1405/10/15'); sv('#sw-pe1', '1405/10/15'); sv('#sw-ps2', '1405/10/26'); sv('#sw-pe2', '1405/11/10')
 e = nxt(); T.check('periods ok', e == '', e)
-T.check('lunar holidays explained, not computed', 'change each year' in J("document.getElementById('sw-body').textContent"))
+T.check('lunar holidays explained, not computed', 'move each year' in J("document.getElementById('sw-body').textContent"))
 sv('#sw-hcsv', '1405/09/30,Yalda\nbad line')
 J("document.getElementById('sw-hcsv-add').click()"); time.sleep(0.2)
 T.check('pasted holiday listed, bad line reported', 'Yalda' in J("document.getElementById('sw-hlist').textContent") and 'bad line' in J("document.getElementById('sw-error').textContent"))

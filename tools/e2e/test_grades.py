@@ -27,7 +27,8 @@ sa({"course_id": c2, "kind": "project", "title": "Lab", "weight_pct": 50, "score
 sa({"course_id": c2, "kind": "final", "title": "Exam", "weight_pct": 30})
 
 J("void TB.semesterView.open()"); c.wait("document.querySelector('.split-item')", 3)
-show = lambda sec: (J(f"document.querySelector('.split-item[data-section=\"{sec}\"]').click()"), time.sleep(0.3))
+# Semester list is two levels: open the term first when its section isn't listed yet.
+show = lambda sec: (J(f"(document.querySelector('.split-item[data-section=\"{sec}\"]') || (document.querySelector('.split-item[data-section=\"t{tid}\"]').click(), document.querySelector('.split-item[data-section=\"{sec}\"]'))).click()"), time.sleep(0.3))
 show(f'g{tid}')
 T.check('Grades section lists every course of the term', J("document.querySelectorAll('[data-grade-course]').length") == 2)
 line = lambda cc: J(f"document.querySelector('[data-grade-course=\"{cc}\"]').textContent")

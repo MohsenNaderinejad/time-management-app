@@ -134,17 +134,18 @@
 
   // Section list + one pane (redesign 2026-12): Settings, Semester, Projects. Desktop shows both side by side; a phone shows
   // the list first and the pane with Back. Editors open inside the pane (edit()), never as a second dialog.
-  // opts: { label, items: () => [{ id, label, meta?, tone? } | { heading }], render(id) → nodes, panes?: { id: node } (kept mounted),
-  //         navHead?: () => nodes, start?: id }
+  // opts: { label, items: (id) => [{ id, label, meta?, tone? } | { heading }], render(id) → nodes, panes?: { id: node } (kept mounted),
+  //         navHead?: (id) => nodes, start?: id }
   function split(opts) {
     const nav = h('nav', { class: 'split-nav', 'aria-label': opts.label });
     const pane = h('div', { class: 'split-pane', tabindex: '-1' });
     const root = h('div', { class: 'split', 'data-view': TB.device.isPhone && opts.start == null ? 'list' : 'pane' }, nav, pane);
     const api = { root, pane, id: null, editing: false };
     const back = () => h('button', { type: 'button', class: 'btn btn-ghost btn-sm split-back', onclick: () => { root.dataset.view = 'list'; const b = nav.querySelector('[aria-current]'); if (b) b.focus(); } }, icon('left', 16), opts.label);
-    const ids = () => opts.items().filter((it) => it.id != null).map((it) => it.id);
+    // items(id) and navHead(id) get the shown id, so the list can change with it (Semester: terms, then one term's sections).
+    const ids = (id) => opts.items(id).filter((it) => it.id != null).map((it) => it.id);
     function drawNav() {
-      nav.replaceChildren(...[].concat(opts.navHead ? opts.navHead() : []), h('ul', { class: 'split-list' }, opts.items().map((it) => it.heading != null
+      nav.replaceChildren(...[].concat(opts.navHead ? opts.navHead(api.id) : []), h('ul', { class: 'split-list' }, opts.items(api.id).map((it) => it.heading != null
         ? h('li', { class: 'split-heading' }, it.heading)
         : h('li', null, h('button', { type: 'button', class: 'split-item', 'data-section': String(it.id), 'data-tone': it.tone || null, 'aria-current': it.id === api.id ? 'true' : null, onclick: () => api.show(it.id) },
           h('span', { class: 'split-label' }, it.label), it.meta != null ? h('span', { class: 'split-meta num' }, it.meta) : null, icon('right', 14))))));
@@ -160,7 +161,7 @@
       drawNav(); drawPane();
       if (!keepScroll) pane.scrollTop = 0;
     };
-    api.refresh = () => { const all = ids(); if (!all.includes(api.id)) api.id = all[0] != null ? all[0] : null; drawNav(); drawPane(); };
+    api.refresh = () => { const all = ids(api.id); if (!all.includes(api.id)) api.id = all[0] != null ? all[0] : null; drawNav(); drawPane(); };
     // A form inside the pane: Back/Cancel return to the section, Save runs save() (throw to show an error). → Promise<'ok'|''>
     api.edit = (o) => new Promise((resolve) => {
       const err = h('p', { class: 'field-error', role: 'alert' });
@@ -177,7 +178,7 @@
       const f = form.querySelector('.split-form-body input, .split-form-body select, .split-form-body textarea');
       if (f && !TB.device.isPhone) f.focus();
     });
-    api.show(opts.start != null ? opts.start : ids()[0]);
+    api.show(opts.start != null ? opts.start : ids(null)[0]);
     if (TB.device.isPhone && opts.start == null) root.dataset.view = 'list';
     return api;
   }

@@ -5,25 +5,34 @@
   const D = TB.dates;
   const R = TB.repo;
 
+  // 'Added deadline "Homework 4"' → icon + verb + the item name in bold.
+  const KIND = [[/^(added|created|imported|copied|duplicated)/i, 'plus', 'add'], [/^(deleted|removed|dropped|cleared)/i, 'trash', 'del'],
+    [/^(moved|swapped|pushed|rescheduled|extended)/i, 'swap', 'move'], [/^(done|finished|completed|checked|submitted)/i, 'check', 'done']];
+  function parts(label) {
+    const m = /^(.*?)\s*"(.+)"(.*)$/.exec(label);
+    return m ? { verb: m[1], name: m[2], rest: m[3].trim() } : { verb: label, name: '', rest: '' };
+  }
   function row(g, list) {
     const msg = h('span', { class: 'field-error', role: 'alert' });
-    const act = (label, run) => h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': label + ': ' + g.label, onclick: () => {
+    const act = (label, ic, run) => h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': label + ': ' + g.label, onclick: () => {
       try { run(); draw(list); } catch (e) { msg.textContent = e.message; }
-    } }, label);
+    } }, icon(ic, 14), label);
     let control;
-    if (g.undone) control = R.canRevert(g.tip) ? act('Redo', () => TB.undo.redo(g.tip)) : h('span', { class: 'muted' }, 'Undone');
-    else control = R.canRevert(g.tip) ? act('Undo', () => TB.undo.undo(g.tip)) : h('span', { class: 'muted', title: 'Something it touched was edited afterwards' }, 'Changed since');
-    return h('li', { class: g.undone ? 'is-undone' : '' },
+    if (g.undone) control = R.canRevert(g.tip) ? act('Redo', 'repeat', () => TB.undo.redo(g.tip)) : h('span', { class: 'change-state' }, 'Undone');
+    else control = R.canRevert(g.tip) ? act('Undo', 'history', () => TB.undo.undo(g.tip)) : h('span', { class: 'change-state', title: 'Something it touched was edited afterwards' }, 'Edited since');
+    const k = KIND.find(([re]) => re.test(g.label)) || [null, 'edit', 'edit'];
+    const p = parts(g.label);
+    return h('li', { class: g.undone ? 'is-undone' : '', 'data-kind': k[2] },
+      h('span', { class: 'change-ic', 'aria-hidden': 'true' }, icon(k[1], 14)),
       h('span', { class: 'change-text' },
-        h('span', { class: 'num muted' }, g.at.slice(11, 16)), ' ',
-        h('span', { class: 'change-label' }, g.label),
-        g.device && g.device !== TB.device.label ? h('span', { class: 'muted' }, ' · ' + g.device) : null, msg),
+        h('span', { class: 'change-label' }, p.verb ? h('span', { class: 'change-verb' }, p.verb + ' ') : null, p.name ? h('strong', null, p.name) : null, p.rest ? ' ' + p.rest : null),
+        h('span', { class: 'change-sub num' }, g.at.slice(11, 16) + (g.device && g.device !== TB.device.label ? ' · on ' + g.device : '')), msg),
       control);
   }
 
   function draw(list) {
     const groups = R.listGroups(D.today() + 'T00:00:00');
-    list.replaceChildren(...(groups.length ? groups.map((g) => row(g, list)) : [h('li', { class: 'muted' }, 'No changes today.')]));
+    list.replaceChildren(...(groups.length ? groups.map((g) => row(g, list)) : [h('li', { class: 'change-empty' }, 'Nothing changed today.')]));
   }
 
   let isOpen = false;
@@ -34,7 +43,7 @@
     draw(list);
     modal({ title: 'Changes today', build(dlg) {
       dlg.append(h('div', { class: 'dlg-body' }, list,
-        h('p', { class: 'field-hint' }, 'Undo works on any change whose items were not edited since. Older history: Settings → Compact history.')));
+        h('p', { class: 'field-hint' }, 'You can undo a change until its item is edited again.')));
     } }).then(() => { isOpen = false; });
   }
 

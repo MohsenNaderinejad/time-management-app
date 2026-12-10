@@ -80,6 +80,9 @@
 
   function applyTheme(theme) {
     document.documentElement.dataset.theme = theme || 'dark';
+    // The phone's status bar follows the theme's page color.
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0b0e14';
   }
 
   TB.bus.on('data:changed', () => {
@@ -93,5 +96,6 @@
     }
   });
 
+  state.applyTheme = applyTheme;
   TB.state = state;
 })();

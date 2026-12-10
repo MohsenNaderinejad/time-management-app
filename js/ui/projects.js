@@ -347,7 +347,7 @@
     const v = p || { title: '', status: 'active', priority: 2, color: COLORS[R.listProjects().length % COLORS.length], category_id: null, course_id: null, effort_min: null, start_date: null, url: '', description: '' };
     const field = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'field-hint' }, hint) : null);
     const f = {
-      title: h('input', { class: 'input', id: 'pe-title', value: v.title, required: true, autofocus: true, maxlength: '120', autocomplete: 'off' }),
+      title: h('input', { class: 'input', id: 'pe-title', value: v.title, required: true, autofocus: true, maxlength: '120', autocomplete: 'off', placeholder: 'e.g. Compiler project' }),
       status: h('select', { class: 'select', id: 'pe-status' }, PJ.STATUSES.filter((x) => isNew ? !['done', 'dropped'].includes(x) : true).map((x) => h('option', { value: x, selected: x === v.status }, PJ.LABEL[x] === 'Ideas' ? 'Idea' : PJ.LABEL[x]))),
       priority: h('select', { class: 'select', id: 'pe-priority' }, [[4, 'Urgent'], [3, 'High'], [2, 'Normal'], [1, 'Low']].map(([x, l]) => h('option', { value: String(x), selected: x === v.priority }, l))),
       color: h('input', { class: 'input input-color', id: 'pe-color', type: 'color', value: v.color || COLORS[0] }),
@@ -362,11 +362,14 @@
     };
     const err = h('p', { class: 'field-error', role: 'alert', id: 'pe-error' });
     let out = null;
-    const fieldsOf = () => [field('pe-title', 'Title', f.title),
-      h('div', { class: 'row' }, field('pe-status', 'Status', f.status), field('pe-priority', 'Priority', f.priority), field('pe-color', 'Color', f.color)),
-      isNew ? h('div', { class: 'row' }, field('pe-fdate', 'Due', f.fdate), field('pe-ftime', 'Time', f.ftime)) : null,
-      h('div', { class: 'row' }, field('pe-cat', 'Category', f.cat), field('pe-course', 'Course', f.course)),
-      TB.dom.more('More options', !isNew && !!(v.effort_min || v.start_date || v.url || v.description),
+    // Order (2026-12): what it is, when it ends, where it belongs. Everything else is folded.
+    const group = (title, ...kids) => h('fieldset', { class: 'form-group' }, h('legend', null, title), ...kids);
+    const fieldsOf = () => [
+      field('pe-title', 'Project name', f.title),
+      isNew ? group('Finish line', h('div', { class: 'row' }, field('pe-fdate', 'Finish by', f.fdate), field('pe-ftime', 'Time', f.ftime))) : null,
+      group('Belongs to', h('div', { class: 'row' }, field('pe-cat', 'Category', f.cat), field('pe-course', 'Course', f.course))),
+      TB.dom.more('More options', !isNew && !!(v.effort_min || v.start_date || v.url || v.description || v.status !== 'active' || v.priority !== 2),
+        h('div', { class: 'row' }, field('pe-status', 'Status', f.status), field('pe-priority', 'Priority', f.priority), field('pe-color', 'Color', f.color)),
         h('div', { class: 'row' }, field('pe-effort', 'Total hours', f.effort), field('pe-start', 'Starts', f.start)),
         field('pe-url', 'Link', f.url),
         field('pe-desc', 'Notes', f.desc))];

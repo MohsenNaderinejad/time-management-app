@@ -125,6 +125,8 @@
   .period-title { font-size: var(--fs-14); }
   .topbar .quickadd { min-width: 96px; }
   #btn-today { display: none; }  /* "t" still jumps to today */
+  .topbar-actions { gap: 2px; }  /* the bordered icon buttons still read apart */
+  .topbar .seg button { padding-inline: var(--space-2); }
 }
 @media (max-width: 900px) {
   .app { grid-template-columns: minmax(0, 1fr) 0; }
@@ -142,3 +144,5 @@
 .sidebar-resize:focus-visible { outline: none; }
 body.is-resizing { cursor: col-resize; user-select: none; }
 @media (max-width: 900px) { .sidebar-resize { display: none; } }
+.onboarding-guide { margin: var(--space-2) 0 0; font-size: var(--fs-13); color: var(--text-muted); }
+.onboarding-guide a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }

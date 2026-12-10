@@ -135,6 +135,8 @@
 
   /* Stats tiles: two per row */
   .stats-summary { grid-template-columns: repeat(2, 1fr); }
+  .cat-bars li { grid-template-columns: 1fr auto 40px; }
+  .cat-bars-track { grid-column: 1 / -1; order: 5; }
 }
 
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }

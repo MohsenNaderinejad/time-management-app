@@ -892,6 +892,22 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(TB.stats.freeMinutes([], 7, 24), 1020);
     eq(TB.stats.unionMinutes([occ(1, 0, 60), occ(1, 60, 120)], 0, 1440), 120);
   });
+  test('stats: weekly totals, byDate skips cancelled', () => {
+    const o = (date, s, e, status) => ({ date, start_min: s, end_min: e, status: status || 'planned' });
+    const list = [o('2026-12-07', 0, 60, 'done'), o('2026-12-13', 0, 30), o('2026-12-14', 0, 120, 'done'), o('2026-12-08', 0, 90, 'cancelled')];
+    eq(TB.stats.byDate(list)['2026-12-08'], undefined);
+    const w = TB.stats.weekly(list, ['2026-12-07', '2026-12-14'], TB.dates.addDays);
+    eq(w.map((x) => [x.planned, x.done]), [[90, 60], [120, 120]]);
+    eq(w[1].rate, 1);
+    eq(TB.stats.weekly([], ['2026-12-07'], TB.dates.addDays)[0].rate, null);
+  });
+  test('stats: deadline record by month: done on time, submitted late, missed; informational skipped', () => {
+    const r = TB.stats.deadlineRecord([
+      { due_date: '2026-11-03', status: 'done' }, { due_date: '2026-11-20', status: 'submitted' }, { due_date: '2026-12-01', status: 'missed' },
+      { due_date: '2026-12-02', status: 'done', informational: 1 }, { due_date: '2026-12-05', status: 'cancelled' }, { due_date: '2025-01-01', status: 'done' },
+    ], ['2026-11', '2026-12']);
+    eq(r, [{ month: '2026-11', onTime: 1, late: 1, missed: 0 }, { month: '2026-12', onTime: 0, late: 0, missed: 1 }]);
+  });
   test('stats: hasOverlap ignores touching blocks', () => {
     ok(!TB.stats.hasOverlap([occ(1, 0, 60), occ(1, 60, 120)]));
     ok(TB.stats.hasOverlap([occ(1, 0, 61), occ(1, 60, 120)]));

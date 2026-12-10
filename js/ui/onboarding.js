@@ -45,6 +45,9 @@
         TB.adapters.fsaccess.available() ? choice('Use a local file', 'Desktop Chrome or Edge: one .sqlite file you pick (v1 mode).', () => render({ panel: 'fs' }), { icon: 'file' }) : null),
       drive.configured() ? h('p', { class: 'onboarding-foot' }, 'Already using a .sqlite file on your laptop? Open Timebox there first and choose Settings → "Switch to Google Drive sync". This app can only see Drive files it made itself, so it can\'t find the laptop\'s file on its own.') : null,
       h('button', { class: 'onboarding-link', type: 'button', onclick: () => backup.click() }, 'Import a backup (.sqlite)'),
+      h('p', { class: 'onboarding-guide' }, 'New here? Read how to use it: ',
+        h('a', { href: 'https://github.com/MohsenNaderinejad/time-management-app/blob/main/docs/guide.en.md', target: '_blank', rel: 'noopener' }, 'English'), ' · ',
+        h('a', { href: 'https://github.com/MohsenNaderinejad/time-management-app/blob/main/docs/guide.fa.md', target: '_blank', rel: 'noopener', lang: 'fa' }, 'فارسی')),
       backup,
     ];
   }

@@ -216,22 +216,58 @@
 /* ---------- Stats ---------- */
 .stats-head { display: flex; align-items: center; gap: var(--space-1); flex: 1; }
 .stats-head .muted { margin-right: auto; padding-left: var(--space-2); }
-.stats-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); margin: var(--space-3) 0 var(--space-4); }
-.stat-tile { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+/* Stats (redesign 2026-12): tabs, tiles, one chart per question. Text uses text tokens; marks carry the color. */
+.stats-body { display: flex; flex-direction: column; gap: var(--space-5); }
+.stats-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.stats-weeknav { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-13); font-weight: 600; }
+.stats-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-3); }
+.stat-tile { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
 .stat-tile .label { font-size: var(--fs-12); color: var(--text-muted); }
-.stat-tile .value { font: 600 var(--fs-24)/1.2 var(--font-serif); font-variant-numeric: tabular-nums; margin-top: 2px; }
-.stats-chart { width: 100%; height: auto; display: block; }
+.stat-tile .value { font: 600 var(--fs-24)/1.2 var(--font-sans); margin-top: 2px; }
+.stat-tile .sub { font-size: var(--fs-12); color: var(--text-muted); margin-top: 2px; }
+.stats-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.stats-sec-head h3 { margin: 0; font-size: var(--fs-14); }
+.stats-legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; font-size: var(--fs-12); color: var(--text-muted); }
+.stats-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.stats-legend .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sw.planned, .stats-chart .planned { background: color-mix(in srgb, var(--accent) 28%, var(--surface-2)); fill: color-mix(in srgb, var(--accent) 28%, var(--surface-2)); }
+.sw.done, .stats-chart .done { background: var(--accent); fill: var(--accent); }
+.sw.ok, .stats-chart .ok { background: var(--success); fill: var(--success); }
+.sw.late, .stats-chart .late { background: var(--warning); fill: var(--warning); }
+.sw.miss, .stats-chart .miss { background: var(--danger); fill: var(--danger); }
+.stats-chart { width: 100%; height: auto; display: block; overflow: visible; }
 .stats-chart text { fill: var(--text); font: 500 12px var(--font-sans); font-variant-numeric: tabular-nums; }
 .stats-chart text.muted { fill: var(--text-muted); font-weight: 400; }
-.stats-chart .track { fill: var(--surface-2); }
-.stats-chart .planned { fill: color-mix(in srgb, var(--cat) var(--tint), var(--surface)); }
-.stats-chart .done { fill: var(--cat); }
-.stats-chart .rule { stroke: var(--border); }
-.stats-note { margin-top: var(--space-3); font-size: var(--fs-12); color: var(--text-muted); }
-.stats-free { margin-top: var(--space-4); }
-.stats-free table { width: 100%; border-collapse: collapse; font-size: var(--fs-13); font-variant-numeric: tabular-nums; }
-.stats-free th, .stats-free td { text-align: left; padding: 4px var(--space-2); border-bottom: 1px solid var(--border); }
-.stats-free th { font-size: var(--fs-12); color: var(--text-muted); font-weight: 500; }
+.stats-chart .grid { stroke: var(--border); stroke-width: 1; }
+.stats-chart .hit { fill: transparent; }
+.stats-chart .bar:hover .hit { fill: color-mix(in srgb, var(--text) 5%, transparent); }
+.stats-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.stats-chart .dot circle:not(.hit) { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.stats-chart .dot .hit { fill: transparent; }
+.stats-chart .dot:hover circle:not(.hit) { r: 6; }
+/* Heatmap: one hue, light → strong. Level 0 is an empty cell. */
+.heat-wrap { overflow-x: auto; }
+.stats-chart.heat { width: auto; max-width: none; }
+[data-level="0"] { fill: var(--surface-3); background: var(--surface-3); }
+[data-level="1"] { fill: color-mix(in srgb, var(--accent) 30%, var(--surface-2)); background: color-mix(in srgb, var(--accent) 30%, var(--surface-2)); }
+[data-level="2"] { fill: color-mix(in srgb, var(--accent) 52%, var(--surface-2)); background: color-mix(in srgb, var(--accent) 52%, var(--surface-2)); }
+[data-level="3"] { fill: color-mix(in srgb, var(--accent) 76%, var(--surface-2)); background: color-mix(in srgb, var(--accent) 76%, var(--surface-2)); }
+[data-level="4"] { fill: var(--accent); background: var(--accent); }
+.stats-chart .cell:hover rect { stroke: var(--text); stroke-width: 1.5; }
+/* Category bars: HTML rows so names wrap. */
+.cat-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.cat-bars li { display: grid; grid-template-columns: minmax(120px, 1.2fr) 3fr 92px 44px; align-items: center; gap: var(--space-3); font-size: var(--fs-13); }
+.cat-bars-name { display: flex; align-items: baseline; gap: 2px; font-weight: 500; overflow-wrap: anywhere; }
+.cat-bars-track { position: relative; height: 12px; border-radius: 4px; background: var(--surface-2); }
+.cat-bars-track span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.cat-bars-track .planned { background: color-mix(in srgb, var(--cat) 30%, var(--surface-2)); }
+.cat-bars-track .done { background: var(--cat); }
+.cat-bars-num { color: var(--text-muted); white-space: nowrap; text-align: right; }
+.cat-bars-pct { text-align: right; font-weight: 600; }
+.stats-note { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
+.free-days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--space-2); }
+.free-days li { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-12); }
+.free-days b { font-size: var(--fs-16); }
 
 /* ---------- Deadlines on the calendar ---------- */
 .cal-allday {
@@ -275,6 +311,7 @@
   position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0;
   display: grid; place-items: center; color: var(--text-muted); opacity: 0; transition: opacity var(--transition);
 }
+.cal-dayhead .dayhead-more { opacity: .7; border-color: var(--control-border); }
 .cal-dayhead:hover .dayhead-more, .cal-dayhead .dayhead-more:focus-visible { opacity: 1; }
 @media (pointer: coarse) { .cal-dayhead .dayhead-more { opacity: 1; width: 32px; height: 32px; top: 2px; right: 2px; } }
 .week-badge { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; font-size: var(--fs-11); line-height: 1.25; color: var(--text-muted); }

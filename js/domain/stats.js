@@ -63,5 +63,43 @@
     return [...m.entries()].map(([category_id, minutes]) => ({ category_id, minutes })).sort((a, b) => b.minutes - a.minutes);
   }
 
-  TB.stats = { weekStats, unionMinutes, freeMinutes, nextFree, hasOverlap, dayByCategory };
+  // Minutes per date: { date: { planned, done } }. Cancelled blocks don't count.
+  function byDate(occs) {
+    const out = {};
+    for (const o of occs) {
+      if (o.status === 'cancelled') continue;
+      const r = out[o.date] || (out[o.date] = { planned: 0, done: 0 });
+      r.planned += len(o);
+      if (o.status === 'done') r.done += len(o);
+    }
+    return out;
+  }
+
+  // Weekly totals for the weeks starting at each date in weekStarts (7 days each).
+  function weekly(occs, weekStarts, addDays) {
+    const days = byDate(occs);
+    return weekStarts.map((ws) => {
+      let planned = 0, done = 0;
+      for (let i = 0; i < 7; i++) { const r = days[addDays(ws, i)]; if (r) { planned += r.planned; done += r.done; } }
+      return { start: ws, planned, done, rate: planned ? done / planned : null };
+    });
+  }
+
+  // Closed deadlines per month of their due date: done = on time, submitted = late, missed.
+  // Informational ones and cancelled ones never count.
+  function deadlineRecord(rows, months) {
+    const out = months.map((m) => ({ month: m, onTime: 0, late: 0, missed: 0 }));
+    const at = new Map(out.map((r) => [r.month, r]));
+    for (const d of rows) {
+      if (d.informational) continue;
+      const r = at.get(String(d.due_date).slice(0, 7));
+      if (!r) continue;
+      if (d.status === 'done') r.onTime++;
+      else if (d.status === 'submitted') r.late++;
+      else if (d.status === 'missed') r.missed++;
+    }
+    return out;
+  }
+
+  TB.stats = { weekStats, unionMinutes, freeMinutes, nextFree, hasOverlap, dayByCategory, byDate, weekly, deadlineRecord };
 })();
