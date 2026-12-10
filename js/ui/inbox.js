@@ -34,6 +34,7 @@
     const today = D.today();
     const overdue = t.due_date && t.due_date < today && t.status !== 'done';
     const done = t.status === 'done';
+    const rule = t.rule_id ? R.getRule(t.rule_id) : null;
     return h('li', {
       class: 'task' + (done ? ' is-done' : ''),
       'data-task-id': done ? null : String(t.id),
@@ -42,7 +43,7 @@
     },
     h('input', {
       type: 'checkbox', checked: done, 'aria-label': (done ? 'Reopen ' : 'Mark done: ') + t.title, style: { marginTop: '2px' },
-      onchange: (e) => R.updateTask(t.id, { status: e.target.checked ? 'done' : (R.taskHasBlocks(t.id) ? 'scheduled' : 'open') }),
+      onchange: (e) => complete(t, e.target.checked),
     }),
     h('div', { class: 'task-main', ondblclick: () => edit(t), onclick: () => { if (TB.touch.lastType === 'touch') edit(t); } },
       h('div', { class: 'task-title' }, t.title),
@@ -52,8 +53,10 @@
         c ? h('span', null, c.name) : null,
         t.estimate_min ? h('span', { class: 'num' }, '~' + D.fmtDuration(t.estimate_min)) : null,
         t.due_date ? h('span', { class: overdue ? 'overdue' : '' }, (overdue ? 'Overdue · ' : 'Due ') + D.label(t.due_date)) : null,
-        t.status === 'scheduled' ? h('span', { class: 'chip', style: { height: '18px' } }, 'Scheduled') : null)),
+        t.status === 'scheduled' ? h('span', { class: 'chip', style: { height: '18px' } }, 'Scheduled') : null,
+        rule ? h('span', { class: 'task-repeat', title: 'Repeats: ' + TB.rrule.toText(rule) + (rule.mode === 'after_completion' ? ', after completion' : '') }, icon('repeat', 12), ' ', TB.rrule.toText(rule)) : null)),
     h('div', { class: 'task-actions' },
+      rule && !done ? h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm task-skip', 'aria-label': 'Skip this time: ' + t.title, title: 'Skip this time (moves to the next date)', onclick: () => skip(t) }, icon('right')) : null,
       done ? null : h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Schedule ' + t.title, title: 'Schedule (keyboard alternative to dragging)', onclick: () => schedule(t) }, icon('calendar')),
       h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', 'aria-label': 'Edit ' + t.title, title: 'Edit', onclick: () => edit(t) }, icon('edit')),
       h('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm btn-danger', 'aria-label': 'Delete ' + t.title, title: 'Delete', onclick: () => del(t) }, icon('trash'))));
@@ -74,6 +77,65 @@
     TB.blocks.openNew({ date, start_min: start, end_min: Math.min(start + dur, 1440), title: t.title, category_id: t.category_id, notes: t.notes, task_id: t.id });
   }
 
+  // A repeating task moves to its next date instead of leaving the list (PROMPTv3 6.8).
+  function complete(t, checked) {
+    try {
+      R.updateTask(t.id, { status: checked ? 'done' : (R.taskHasBlocks(t.id) ? 'scheduled' : 'open') });
+      if (checked && t.rule_id) {
+        const n = R.getTask(t.id);
+        TB.undo.offer(n.status === 'done' ? '"' + t.title + '" done; that was the last one' : '"' + t.title + '" done. Next: ' + D.label(n.due_date));
+      }
+    } catch (e) { TB.app.fail(e); }
+  }
+  function skip(t) {
+    try {
+      R.skipTask(t.id);
+      const n = R.getTask(t.id);
+      TB.undo.offer(n.status === 'done' ? 'Skipped; "' + t.title + '" has no more dates' : 'Skipped. Next: ' + D.label(n.due_date));
+    } catch (e) { TB.app.fail(e); }
+  }
+
+  // Repeat picker for the task form: presets from the due date, Custom…, and the task's current rule.
+  function repeatPicker(t) {
+    const rule = t.rule_id ? R.getRule(t.rule_id) : null;
+    let custom = rule ? { rrule: rule.rrule, until: rule.until, count: rule.count } : null;
+    const sel = h('select', { class: 'select', id: 'te-repeat' });
+    const mode = h('input', { type: 'checkbox', id: 'te-repeat-after', checked: !!(rule && rule.mode === 'after_completion') });
+    const modeRow = h('label', { class: 'check', for: 'te-repeat-after' }, mode, h('span', null, 'Count from when I finish it', h('span', { class: 'field-hint' }, ' (every! in quick-add)')));
+    const start = () => (document.getElementById('te-due') || {}).value || t.due_date || D.today();
+    function fill() {
+      const list = TB.repeatDialog.presets(start());
+      const cur = custom && !list.some((p) => p.rrule === custom.rrule && !custom.until && !custom.count) ? custom : null;
+      sel.replaceChildren(...list.map((p) => h('option', { value: p.rrule, selected: custom ? p.rrule === custom.rrule && !cur : p.rrule === '' }, p.label)),
+        cur ? h('option', { value: '=cur', selected: true }, TB.rrule.toText(Object.assign({ dtstart: start() }, cur))) : null,
+        h('option', { value: '=custom' }, 'Custom…'));
+      modeRow.hidden = !sel.value;
+    }
+    sel.addEventListener('change', async () => {
+      if (sel.value === '=custom') {
+        const r = await TB.repeatDialog.open(Object.assign({ date: start() }, custom || {}));
+        if (r) custom = { rrule: r.rrule, until: r.until || null, count: r.count || null };
+        fill();
+        if (custom) sel.value = [...sel.options].some((o) => o.value === '=cur') ? '=cur' : custom.rrule;
+      } else custom = sel.value && sel.value !== '=cur' ? { rrule: sel.value, until: null, count: null } : sel.value ? custom : null;
+      modeRow.hidden = !sel.value;
+    });
+    fill();
+    return {
+      el: h('div', { class: 'field' }, h('label', { for: 'te-repeat' }, 'Repeat'), sel, modeRow,
+        rule ? h('button', { type: 'button', class: 'btn btn-sm', id: 'te-series-options', style: { alignSelf: 'flex-start' }, onclick: () => TB.series.open(rule.id) }, 'Pause, skip or add dates…') : null),
+      refill: fill,
+      // → undefined (no change), null (stop) or { rrule, mode, until, count }
+      value() {
+        const r = sel.value ? Object.assign({}, custom, { mode: mode.checked ? 'after_completion' : 'schedule' }) : null;
+        if (!rule) return r || undefined;
+        if (!r) return null;
+        const same = r.rrule === rule.rrule && r.mode === rule.mode && (r.until || null) === rule.until && (r.count || null) === rule.count;
+        return same ? undefined : r;
+      },
+    };
+  }
+
   function del(t) {
     try {
       R.deleteTask(t.id);
@@ -92,6 +154,8 @@
     TB.projectsUI.linkCategory(proj, cat);
     const notes = h('textarea', { class: 'textarea', id: 'te-notes', rows: '5' }, t.notes);
     const err = h('p', { class: 'field-error', role: 'alert' });
+    const rep = repeatPicker(t);
+    due.addEventListener('change', () => rep.refill()); // preset labels follow the date
     return modal({
       title: 'Edit task',
       build(dlg) {
@@ -103,6 +167,7 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'te-est' }, 'Estimate (min)'), est),
             h('div', { class: 'field' }, h('label', { for: 'te-due' }, 'Due'), due)),
+          rep.el,
           h('div', { class: 'field' }, h('label', { for: 'te-project' }, 'Project'), proj),
           h('div', { class: 'field' }, h('label', { for: 'te-deadline' }, 'Work for deadline'), dl, h('span', { class: 'field-hint' }, 'Its blocks count toward the deadline unless they name another one')),
           h('div', { class: 'field' }, h('label', { for: 'te-notes' }, 'Description'), notes),
@@ -113,8 +178,12 @@
           if (!title.value.trim()) { err.textContent = 'Title is required.'; return; }
           if (Number.isNaN(e2)) { err.textContent = 'Estimate must be a positive number of minutes.'; return; }
           try {
-            R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: TB.repo.materialize(dl.value),
-              project_id: proj.value ? +proj.value : null, ...((proj.value ? +proj.value : null) !== (t.project_id || null) ? { milestone_id: null } : {}) });
+            const repeat = rep.value();
+            R.group({ kind: 'edit', label: 'Edited task "' + title.value.trim() + '"' }, () => {
+              R.updateTask(t.id, { title: title.value.trim(), category_id: cat.value ? +cat.value : null, estimate_min: e2, due_date: due.value || null, notes: notes.value, priority: +prio.value, deadline_id: TB.repo.materialize(dl.value),
+                project_id: proj.value ? +proj.value : null, ...((proj.value ? +proj.value : null) !== (t.project_id || null) ? { milestone_id: null } : {}) });
+              if (repeat !== undefined) R.setTaskRepeat(t.id, repeat);
+            });
             dlg.close('ok');
           } catch (ex) { err.textContent = ex.message; }
         });

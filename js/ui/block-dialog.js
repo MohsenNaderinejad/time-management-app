@@ -186,7 +186,8 @@
             h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-repeat-change', onclick: async () => {
               const r = await TB.repeatDialog.open({ date: occ.rule_date, rrule: (pattern || rule).rrule, count: (pattern || rule).count, until: (pattern || rule).until });
               if (r) { pattern = r; repeatText.textContent = 'Repeats: ' + TB.rrule.toText(Object.assign({ dtstart: rule.dtstart }, r), { jalali: true }) + ' (not saved yet)'; }
-            } }, 'Change…')) : null,
+            } }, 'Change…'), ' ',
+            h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-series-options', title: 'Pause, skip holidays, extra or skipped dates', onclick: () => TB.series.open(rule.id) }, 'Options…')) : null,
           isNew ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Status'), statusPills),
           h('label', { class: 'radio-row', for: 'bd-locked' }, f.locked, icon('lock', 14), ' Locked', h('span', { class: 'field-hint' }, rule ? ' · every occurrence; never swapped, bumped or shifted' : ' · never swapped, bumped or shifted')),
           task ? h('p', { class: 'field-hint' }, 'Scheduled from inbox task: ', h('strong', null, task.title), task.status === 'done' ? ' (done)' : '') : null,

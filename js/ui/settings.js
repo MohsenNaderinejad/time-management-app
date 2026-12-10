@@ -150,6 +150,10 @@
             h('p', { class: 'field-hint' }, 'One copy per day is kept in this browser (last 7), taken on the first save of the day. Not synced to Drive.'),
             snapList),
           h('section', { class: 'settings-section' },
+            h('h3', null, 'Repeats'),
+            h('p', { class: 'field-hint' }, 'Going away? Pause several repeating blocks and tasks at once; each one keeps its series.'),
+            h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', id: 'set-pause-many', onclick: () => { dlg.close(''); TB.series.pauseMany(); } }, 'Pause repeats…'))),
+          h('section', { class: 'settings-section' },
             h('h3', null, 'History'),
             h('p', { class: 'field-hint' }, 'Every change is kept so it can be undone (⋯ → Changes). Compacting deletes older entries; it cannot be undone.'),
             h('div', { class: 'btn-row' }, compactDays, h('button', { type: 'button', class: 'btn', onclick: compact }, 'Compact history'))));

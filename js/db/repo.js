@@ -237,7 +237,18 @@
     const t = getTask(id);
     checkMilestone(Object.assign({}, t, patch));
     const verb = patch.status === 'done' && t.status !== 'done' ? 'Completed task ' : 'Edited task ';
-    group({ kind: 'edit', label: verb + q(t.title) }, () => updateRow('tasks', id, Object.assign({}, patch, { updated_at: now() })));
+    group({ kind: 'edit', label: verb + q(t.title) }, () => {
+      // Completing a repeating task logs this one and moves it to the next date (PROMPTv3 6.8).
+      if (patch.status === 'done' && t.status !== 'done' && t.rule_id) {
+        const rest = Object.assign({}, patch);
+        delete rest.status;
+        return advanceTask(Object.assign({}, t, rest), 'done', rest);
+      }
+      updateRow('tasks', id, Object.assign({}, patch, { updated_at: now() }));
+      // Title, category and project of the series follow the task.
+      if (t.rule_id && ['title', 'category_id', 'project_id'].some((k) => patch[k] !== undefined))
+        updateRow('recurrence_rules', t.rule_id, pick(patch, ['title', 'category_id', 'project_id']), true);
+    });
   }
   function deleteTask(id) {
     const t = getTask(id);
@@ -245,6 +256,8 @@
       // Blocks keep their history and lose the link.
       for (const b of S.all('SELECT id FROM blocks WHERE task_id = ?', [id])) updateRow('blocks', b.id, { task_id: null, updated_at: now() });
       for (const x of S.all('SELECT id FROM checklist_items WHERE task_id = ?', [id])) deleteRow('checklist_items', x.id);
+      for (const c of S.all('SELECT id FROM task_completions WHERE task_id = ?', [id])) deleteRow('task_completions', c.id);
+      if (t.rule_id) dropTaskRule(t);
       deleteRow('tasks', id);
     });
   }
@@ -283,6 +296,7 @@
 
   // ---------- Recurrence ----------
   const RC = () => TB.recurrence;
+  const RR = () => TB.rrule;
   const getRule = (id) => S.get('SELECT * FROM recurrence_rules WHERE id = ?', [id]);
   const rulesInRange = (a, b) => S.all(`SELECT * FROM recurrence_rules WHERE kind = 'block' AND ((dtstart <= ? AND (last_date IS NULL OR last_date >= ?))
     OR id IN (SELECT rule_id FROM rule_dates WHERE kind = 'add' AND date BETWEEN ? AND ?))`, [b, a, a, b]);
@@ -296,8 +310,17 @@
     const add = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
     for (const r of S.all('SELECT rowid, * FROM rule_dates WHERE rule_id IN (' + list + ')')) add(dates, r.rule_id, r);
     for (const p of S.all('SELECT * FROM rule_pauses WHERE rule_id IN (' + list + ')')) add(pauses, p.rule_id, p);
-    return { dates, pauses };
+    const holidays = S.get('SELECT 1 AS x FROM recurrence_rules WHERE skip_holidays = 1 AND id IN (' + list + ')') ? holidaySet() : null;
+    return { dates, pauses, holidays };
   }
+  // Dates a "skip holidays" series drops (PROMPTv3 6.7): holiday/closure days and term breaks.
+  function holidaySet() {
+    const out = new Set(S.all("SELECT date FROM day_overrides WHERE kind IN ('holiday','closure')").map((r) => r.date));
+    for (const p of S.all("SELECT start_date, end_date FROM term_periods WHERE kind = 'break'"))
+      for (let d = p.start_date; d <= p.end_date; d = TB.dates.addDays(d, 1)) out.add(d);
+    return out;
+  }
+  const hasHolidays = () => !!S.get("SELECT 1 AS x FROM day_overrides WHERE kind IN ('holiday','closure') UNION ALL SELECT 1 FROM term_periods WHERE kind = 'break' LIMIT 1");
   // Canonical rrule, dtstart on its first match, cached last_date. Throws a readable error for a bad rule.
   function ruleRow(r) {
     const row = Object.assign({}, r);
@@ -316,6 +339,98 @@
       return insertRow('recurrence_rules', ruleRow(Object.assign({ notes: '', created_at: ts, updated_at: ts }, r, { title: r.title.trim(), dtstart })));
     });
   }
+
+  // ---------- Series options (PROMPTv3 6.7): skip holidays, pauses, extra and skipped dates ----------
+  const rulesAll = () => S.all("SELECT r.*, t.id AS task_id FROM recurrence_rules r LEFT JOIN tasks t ON t.rule_id = r.id WHERE r.kind <> 'deadline' ORDER BY r.kind, r.title COLLATE NOCASE");
+  const pausesOf = (ruleId) => S.all('SELECT * FROM rule_pauses WHERE rule_id = ? ORDER BY start_date', [ruleId]);
+  const ruleDatesOf = (ruleId) => S.all('SELECT rowid, * FROM rule_dates WHERE rule_id = ? ORDER BY date', [ruleId]);
+  function setSkipHolidays(ruleId, on) {
+    const r = getRule(ruleId);
+    group({ kind: 'edit', label: (on ? 'Skipping holidays in ' : 'Not skipping holidays in ') + q(r.title) }, () => updateRow('recurrence_rules', ruleId, { skip_holidays: on ? 1 : 0, updated_at: now() }));
+  }
+  // "Pause repeats during a vacation": one pause per rule, one group, one Undo.
+  function addPause(ruleIds, from, to, reason) {
+    if (!TB.dates.isValid(from) || (to && !TB.dates.isValid(to))) throw new Error('Pick a start date (the end is optional)');
+    if (to && to < from) throw new Error('The pause ends before it starts');
+    if (!ruleIds.length) throw new Error('Pick at least one repeat');
+    const label = ruleIds.length === 1 ? 'Paused ' + q(getRule(ruleIds[0]).title) : 'Paused ' + ruleIds.length + ' repeats';
+    return group({ kind: 'edit', label }, () => {
+      for (const id of ruleIds) insertRow('rule_pauses', { rule_id: id, start_date: from, end_date: to || null, reason: String(reason || '').trim() });
+      for (const id of ruleIds) advanceIfBlocked(id);
+    });
+  }
+  function resumePause(pauseId) {
+    const p = S.get('SELECT * FROM rule_pauses WHERE id = ?', [pauseId]);
+    group({ kind: 'edit', label: 'Resumed ' + q(getRule(p.rule_id).title) }, () => deleteRow('rule_pauses', pauseId));
+  }
+  function addRuleDate(ruleId, date, kind) {
+    if (!TB.dates.isValid(date)) throw new Error('Pick a date');
+    const r = getRule(ruleId);
+    if (S.get('SELECT 1 AS x FROM rule_dates WHERE rule_id = ? AND date = ? AND kind = ?', [ruleId, date, kind])) throw new Error('That date is already listed');
+    group({ kind: 'edit', label: (kind === 'add' ? 'Extra date for ' : 'Skipped a date of ') + q(r.title) }, () => {
+      insertRow('rule_dates', { rule_id: ruleId, date, kind });
+      if (kind === 'ex') advanceIfBlocked(ruleId);
+    });
+  }
+  function deleteRuleDate(rowid) {
+    const x = S.get('SELECT rowid, * FROM rule_dates WHERE rowid = ?', [rowid]);
+    group({ kind: 'edit', label: 'Edited dates of ' + q(getRule(x.rule_id).title) }, () => deleteRow('rule_dates', rowid));
+  }
+
+  // ---------- Repeating tasks (PROMPTv3 6.8): one task row + a kind='task' rule; due_date is the current one ----------
+  const rcFor = (rule) => RC().ruleCtx(ruleCtx([rule.id]), rule.id);
+  const taskOfRule = (ruleId) => S.get('SELECT * FROM tasks WHERE rule_id = ?', [ruleId]);
+  // A pause or skipped date that now covers a repeating task's due date moves it on (a block series just hides it).
+  function advanceIfBlocked(ruleId) {
+    const t = taskOfRule(ruleId), rule = getRule(ruleId);
+    if (!t || t.status === 'done' || !t.due_date || rule.kind !== 'task') return;
+    if (RR().expand(rule, t.due_date, t.due_date, rcFor(rule)).length) return;
+    const next = RR().nextAfter(rule, t.due_date, rcFor(rule));
+    if (next) updateRow('tasks', t.id, { due_date: next, updated_at: now() }, true);
+  }
+  // r = { rrule, mode, until, count } to repeat, or null to stop repeating. The task's due date (or today) starts it.
+  function setTaskRepeat(taskId, r) {
+    const t = getTask(taskId);
+    return group({ kind: 'edit', label: (r ? 'Repeat ' : 'Stopped repeating ') + q(t.title) }, () => {
+      const ts = now();
+      if (!r) {
+        if (t.rule_id) dropTaskRule(t);
+        return;
+      }
+      const start = t.due_date || TB.dates.today();
+      const dtstart = TB.rrule.snapDtstart(TB.rrule.validate(r.rrule, start), start);
+      if (!dtstart) throw new Error('This repeat never happens');
+      const row = ruleRow({ kind: 'task', title: t.title, notes: '', category_id: t.category_id, project_id: t.project_id || null,
+        rrule: r.rrule, mode: r.mode || 'schedule', until: r.until || null, count: r.count || null, dtstart, updated_at: ts });
+      if (t.rule_id) updateRow('recurrence_rules', t.rule_id, row);
+      else updateRow('tasks', taskId, { rule_id: insertRow('recurrence_rules', Object.assign(row, { created_at: ts })) });
+      updateRow('tasks', taskId, { due_date: dtstart, status: t.status === 'done' ? 'open' : t.status, updated_at: ts });
+    });
+  }
+  function dropTaskRule(t) {
+    for (const x of S.all('SELECT rowid FROM rule_dates WHERE rule_id = ?', [t.rule_id])) deleteRow('rule_dates', x.rowid);
+    for (const p of S.all('SELECT id FROM rule_pauses WHERE rule_id = ?', [t.rule_id])) deleteRow('rule_pauses', p.id);
+    for (const c of S.all('SELECT id FROM task_completions WHERE rule_id = ?', [t.rule_id])) updateRow('task_completions', c.id, { rule_id: null });
+    updateRow('tasks', t.id, { rule_id: null, updated_at: now() });
+    deleteRow('recurrence_rules', t.rule_id);
+  }
+  // Complete or skip the current occurrence: log it, then move due_date to the next one, or finish the series.
+  function advanceTask(t, status, extra) {
+    const rule = getRule(t.rule_id), ts = now(), today = TB.dates.today();
+    const current = t.due_date || today;
+    insertRow('task_completions', { task_id: t.id, rule_id: rule.id, occurrence_date: current, status, at: ts });
+    const done = S.get('SELECT count(*) AS n FROM task_completions WHERE rule_id = ?', [rule.id]).n;
+    const next = RC().nextTaskDate(rule, current, today, rcFor(rule), done);
+    const patch = Object.assign({}, extra, next ? { due_date: next, status: 'open' } : { status: 'done' }, { updated_at: ts });
+    updateRow('tasks', t.id, patch);
+    for (const x of S.all('SELECT id FROM checklist_items WHERE task_id = ? AND done = 1', [t.id])) updateRow('checklist_items', x.id, { done: 0, updated_at: ts }, true); // a fresh checklist each time
+    return next;
+  }
+  function skipTask(id) {
+    const t = getTask(id);
+    return group({ kind: 'edit', label: 'Skipped ' + q(t.title) + ' (' + TB.dates.label(t.due_date || TB.dates.today()) + ')' }, () => advanceTask(t, 'skipped'));
+  }
+  const completionsOf = (taskId) => S.all('SELECT * FROM task_completions WHERE task_id = ? ORDER BY occurrence_date DESC, id DESC', [taskId]);
 
   const OCC_FIELDS = ['date', 'start_min', 'end_min', 'title', 'category_id', 'notes', 'status', 'task_id', 'deadline_id', 'project_id'];
   const SERIES_FIELDS = ['title', 'category_id', 'notes', 'start_min', 'end_min', 'project_id'];
@@ -1042,6 +1157,8 @@
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
     commitPlan, setLocked,
+    rulesAll, pausesOf, ruleDatesOf, setSkipHolidays, addPause, resumePause, addRuleDate, deleteRuleDate, hasHolidays, holidaySet,
+    setTaskRepeat, skipTask, completionsOf,
     getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, materialize, isVirtual,
     extendDeadline, extensionsOf, childrenOf, ruleOfDeadline, instancesOf,
     termsInRange, termsAll, termCtx, coursesOf, sessionsInRange, overridesBetween, periodsBetween, sessionChange, closeDays, followsDay, deleteOverride, createSemester, saveAssessment, deleteAssessment,

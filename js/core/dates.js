@@ -40,8 +40,9 @@
     return addDays(s, -((dow(s) - weekStart + 7) % 7));
   }
   function startOfMonth(s) { return mode === 'persian' ? jMonthStart(s) : s.slice(0, 8) + '01'; }
-  function addMonths(s, n) {
-    if (mode === 'persian') return jAddMonths(s, n);
+  function addMonths(s, n) { return mode === 'persian' ? jAddMonths(s, n) : addMonthsG(s, n); }
+  // Gregorian months whatever the display mode (RRULE math is Gregorian).
+  function addMonthsG(s, n) {
     const d = parse(s);
     const target = new Date(d.getFullYear(), d.getMonth() + n, 1);
     const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
@@ -175,7 +176,7 @@
     get calendar() { return mode; },
     alt, altRange, dayNum, altDayNum, sameMonth, endOfMonth,
     toDateStr, parse, isValid, today, addDays, diffDays, dow,
-    startOfWeek, startOfMonth, addMonths, monthGrid, range, weekDates,
+    startOfWeek, startOfMonth, addMonths, addMonthsG, monthGrid, range, weekDates,
     fmtMin, fmtDuration, fmtHours, nowMin, stamp, label, monthLabel, rangeLabel,
   };
 })();

@@ -29,7 +29,8 @@
       parts.push(chip('Deadline'), chip(dlText(r.deadline), 'num'));
       if (r.effort_min) parts.push(chip('~' + D.fmtDuration(r.effort_min) + ' of work'));
     } else if (r.kind === 'task') {
-      parts.push(chip('Inbox task'));
+      parts.push(chip(r.repeat ? 'Repeating task' : 'Inbox task'));
+      if (r.repeat) parts.push(chip(r.repeatText));
       if (r.estimate_min) parts.push(chip('~' + D.fmtDuration(r.estimate_min)));
       if (r.due_date) parts.push(chip('due ' + D.label(r.due_date)));
     } else {
@@ -69,7 +70,9 @@
         TB.repo.createDeadline(Object.assign({ title: r.title, category_id: r.category_id, effort_min: r.effort_min || null, project_id: r.project_id }, r.project_id ? { kind: 'milestone' } : {}, r.deadline));
         msg = 'Added deadline';
       } else if (r.kind === 'task') {
-        TB.repo.createTask({ title: r.title, category_id: r.category_id, estimate_min: r.estimate_min || null, due_date: r.due_date || null, project_id: r.project_id });
+        const t = { title: r.title, category_id: r.category_id, estimate_min: r.estimate_min || null, due_date: r.due_date || null, project_id: r.project_id };
+        if (r.repeat) TB.repo.group({ kind: 'create', label: 'Added repeating task "' + r.title + '"' }, () => TB.repo.setTaskRepeat(TB.repo.createTask(t), r.repeat));
+        else TB.repo.createTask(t);
         msg = 'Added to inbox';
       } else if (r.kind === 'block') {
         const b = { date: r.date, start_min: r.start_min, end_min: r.end_min, title: r.title, category_id: r.category_id, project_id: r.project_id };
@@ -78,7 +81,7 @@
         else TB.repo.createBlock(b);
         msg = 'Added ' + D.label(r.date) + ' ' + D.fmtMin(r.start_min);
       } else {
-        TB.repo.createRule({ title: r.title, category_id: r.category_id, project_id: r.project_id, rrule: r.rrule, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
+        TB.repo.createRule({ title: r.title, category_id: r.category_id, project_id: r.project_id, rrule: r.rrule, until: r.until, count: r.count, start_min: r.start_min, end_min: r.end_min, dtstart: r.date });
         msg = 'Added repeating block from ' + D.label(r.date);
       }
       input.value = '';

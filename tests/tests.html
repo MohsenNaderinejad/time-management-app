@@ -112,6 +112,25 @@ window.addEventListener('DOMContentLoaded', () => {
   const rule = (o) => Object.assign({ id: 1, title: 'R', category_id: null, notes: '', rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO', start_min: 540, end_min: 600, dtstart: '2026-11-02', until: null, count: null }, o);
   const DAILY = 'FREQ=DAILY;INTERVAL=1;WKST=MO';
   const dates = (occs) => occs.map((o) => o.date);
+  test('recurrence: repeating task next date (6.8)', () => {
+    const N = TB.recurrence.nextTaskDate;
+    const wk = { rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;WKST=MO', dtstart: '2026-12-03', mode: 'schedule' };
+    eq(N(wk, '2026-12-03', '2026-12-03', {}, 1), '2026-12-07'); // on time
+    eq(N(wk, '2026-12-03', '2026-12-17', {}, 1), '2026-12-17'); // late: no back-fill, today counts
+    eq(N(wk, '2026-12-03', '2026-12-16', {}, 1), '2026-12-17');
+    eq(N(wk, '2026-12-03', '2026-12-03', { exdates: ['2026-12-07'] }, 1), '2026-12-10'); // skips an EXDATE
+    eq(N(wk, '2026-12-03', '2026-12-03', { pauses: [{ start_date: '2026-12-05', end_date: '2026-12-12' }] }, 1), '2026-12-14');
+    eq(N(Object.assign({}, wk, { until: '2026-12-05' }), '2026-12-03', '2026-12-03', {}, 1), null); // series over
+    eq(N(Object.assign({}, wk, { skip_holidays: 1 }), '2026-12-03', '2026-12-03', { holidays: new Set(['2026-12-07']) }, 1), '2026-12-10');
+    const ac = (rrule, o) => Object.assign({ rrule, dtstart: '2026-01-31', mode: 'after_completion' }, o);
+    eq(N(ac('FREQ=DAILY;INTERVAL=3;WKST=MO'), '2026-12-01', '2026-12-05', {}, 1), '2026-12-08'); // from the completion day
+    eq(N(ac('FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO'), '2026-12-01', '2026-12-02', {}, 1), '2026-12-14'); // +7 (Wed 9) then Monday
+    eq(N(ac('FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31;WKST=MO'), '2027-01-31', '2027-01-31', {}, 1), '2027-02-28'); // clamped
+    eq(N(ac('FREQ=YEARLY;INTERVAL=1;BYMONTH=2;BYMONTHDAY=29;WKST=MO'), '2028-02-29', '2028-02-29', {}, 1), '2029-02-28');
+    eq(N(ac('FREQ=DAILY;INTERVAL=1;WKST=MO', { count: 2 }), '2026-12-01', '2026-12-01', {}, 2), null); // COUNT = completions
+    eq(N(ac('FREQ=DAILY;INTERVAL=1;WKST=MO', { count: 2 }), '2026-12-01', '2026-12-01', {}, 1), '2026-12-02');
+    eq(N(ac('FREQ=DAILY;INTERVAL=2;WKST=MO'), '2026-12-01', '2026-12-01', { pauses: [{ start_date: '2026-12-02', end_date: '2026-12-06' }] }, 1), '2026-12-07');
+  });
   test('recurrence: weekly Mon+Thu across a Saturday week_start boundary', () => {
     const r = rule({ rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;WKST=MO' });
     const a = D.startOfWeek('2026-12-01', 6), b = D.addDays(a, 13); // Sat 28 Nov .. Fri 11 Dec
@@ -231,6 +250,28 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(NL('every sat', { weekStart: 6 })[0], 'FREQ=WEEKLY;INTERVAL=1;BYDAY=SA;WKST=SA');
     eq(NL('every! week')[2], 'after_completion');
     eq(NL('every paper'), null); // not a repeat: stays in the title
+    // P2 ordinals
+    eq(NL('every 3rd fri')[0], 'FREQ=MONTHLY;INTERVAL=1;BYDAY=3FR;WKST=MO');
+    eq(NL('every last fri')[0], 'FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR;WKST=MO');
+    eq(NL('every 2nd last fri')[0], 'FREQ=MONTHLY;INTERVAL=1;BYDAY=-2FR;WKST=MO');
+    eq(NL('every first monday of the month 9am')[0], 'FREQ=MONTHLY;INTERVAL=1;BYDAY=1MO;WKST=MO');
+    eq(NL('every first monday of the month 9am')[1], '9am');
+    eq(NL('every last day of the month')[0], 'FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1;WKST=MO');
+    eq(NL('every 15th')[0], 'FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=15;WKST=MO');
+    eq(NL('every 3rd of the month x')[0], 'FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=3;WKST=MO');
+    eq(NL('every 3 days')[0], 'FREQ=DAILY;INTERVAL=3;WKST=MO'); // interval, not a day of month
+    eq(NL('every last page'), null);
+    eq(NL('every 6th fri'), null); // no 6th Friday
+    // P2 bounds
+    const B = (s) => { const t = s.split(' '); const r = TB.nlrepeat.parse(t, 0, { date: '2026-12-15', weekStart: 1, parseDate: (v) => (TB.dates.isValid(v) ? v : null) }); return r && [r.until, r.count, r.start, t.slice(r.end).join(' ')]; };
+    eq(B('every mon until 2027-01-05 9-10'), ['2027-01-05', null, null, '9-10']);
+    eq(B('every week for 6 weeks'), ['2027-01-25', null, null, '']);
+    eq(B('every month for 2 months'), ['2027-02-14', null, null, '']);
+    eq(B('every day x 10'), [null, 10, null, '']);
+    eq(B('every day x10 extra'), [null, 10, null, 'extra']);
+    eq(B('every day until soon'), [null, null, null, 'until soon']); // not a date: title words
+    eq(B('every day for ever'), [null, null, null, 'for ever']);
+    eq(NL('every month starting 2027-01-03', { parseDate: (v) => (TB.dates.isValid(v) ? v : null) })[0], 'FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=3;WKST=MO');
   });
 
   // ---------- quick-add ----------
@@ -324,7 +365,17 @@ window.addEventListener('DOMContentLoaded', () => {
     eq(pick(r, ['kind', 'title', 'rrule', 'date', 'start_min', 'category_id']), ['rule', 'Gym', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH;WKST=MO', '2026-12-03', 420, 7]);
     eq(P('Read every paper ~1h').kind, 'task'); // "every paper" is just words
     eq(P('Standup every workday 9:30', { workDays: [1, 2, 3, 4, 5] }).rrule, 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;WKST=MO');
-    ok(/needs a time/.test(P('Rent every month').error));
+    ok(/needs a time/.test(P('Rent *daily').error)); // v1 tokens still need a time
+    eq(pick(P('Rent every month'), ['kind', 'due_date']), ['task', '2026-12-01']); // no time → repeating task
+    eq(P('Water plants every! 3 days').repeat.mode, 'after_completion');
+    const rent = P('Pay rent every last fri');
+    eq(pick(rent, ['kind', 'title', 'due_date']), ['task', 'Pay rent', '2026-12-25']);
+    eq(rent.repeat.rrule, 'FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR;WKST=MO');
+    const os = P('OS review every mon 9-10 until 2027-01-05 #os');
+    eq(pick(os, ['kind', 'title', 'date', 'until', 'category_id']), ['rule', 'OS review', '2026-12-07', '2027-01-05', 3]);
+    ok(/ends before/.test(P('a every mon 9-10 until 2026-11-01').error));
+    eq(P('Gym every week x 4 7-8am').count, 4);
+    eq(P('Gym every mon starting 2027-01-04 7-8am').date, '2027-01-04');
     ok(/Only one repeat/.test(P('a 9am every day *daily').error));
     ok(/for tasks/.test(P('a 9am every! week').error));
     eq(P('Task @fri').due_date, '2026-12-04');

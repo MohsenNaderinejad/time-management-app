@@ -140,10 +140,23 @@
       } else toks.push(raw[i]);
     }
 
-    let range = null, time = null, date = null, cat = null, dur = null, repeat = null, every = null, project = null;
+    let range = null, time = null, date = null, cat = null, dur = null, repeat = null, every = null, project = null, late = null;
     const title = [];
     const once = (cur, what) => { if (cur != null) throw new Error('Only one ' + what + ' allowed'); };
-    const rctx = (day) => ({ date: day, weekStart: ctx.weekStart, workDays: ctx.workDays });
+    const rctx = (day) => ({ date: day, weekStart: ctx.weekStart, workDays: ctx.workDays, parseDate: (v) => parseDate(v, ctx.today) });
+    // The every-phrase as a rule from `day`, with its bounds (in the phrase or later in the line).
+    const repeatOf = (day) => {
+      let ev = TB.nlrepeat.parse(toks, every, rctx(day));
+      const start = ev.start || (late && late.start);
+      if (start && start !== day) ev = TB.nlrepeat.parse(toks, every, rctx(start));
+      let { until, count } = ev;
+      if (late && (late.until || late.forN || late.count)) {
+        if (until || count) throw new Error('Only one end for the repeat');
+        until = late.until || (late.forN ? TB.nlrepeat.forUntil(start || day, late.forN) : null);
+        count = late.count;
+      }
+      return { rrule: ev.rrule, mode: ev.mode, until, count, from: start || day };
+    };
     try {
       for (let i = 0; i < toks.length; i++) {
         const t = toks[i];
@@ -153,6 +166,14 @@
           once(repeat || every, 'repeat');
           every = i;
           i = ev.end - 1;
+          continue;
+        }
+        // A bound later in the line: "OS review every mon 9-10 until 2027-01-05".
+        const xb = every != null && /^(until|ending|starting|from|for|x\d*)$/i.test(t) ? TB.nlrepeat.bounds(toks, i, rctx(ctx.anchor)) : null;
+        if (xb) {
+          once(late, 'end or start for the repeat');
+          late = xb;
+          i = xb.end - 1;
           continue;
         }
         if (first === '@') {
@@ -201,7 +222,18 @@
 
     if (deadline) base.deadline = deadline;
     if (range == null && time == null) {
-      if (repeat || every != null) return fail('A repeat needs a time (e.g. 9-11)');
+      if (repeat) return fail('A repeat needs a time (e.g. 9-11)');
+      if (every != null) { // no time → a repeating task (PROMPTv3 6.10)
+        if (deadline) return fail('A repeating task cannot carry a deadline {…}; add the deadline on its own');
+        let ev;
+        try { ev = repeatOf(date || ctx.today); } catch (e) { return fail(e.message); }
+        const due = TB.rrule.snapDtstart(ev.rrule, ev.from);
+        if (!due) return fail('This repeat never happens');
+        if (ev.until && ev.until < due) return fail('The repeat ends before it starts');
+        const rp = { rrule: ev.rrule, mode: ev.mode, until: ev.until, count: ev.count };
+        return Object.assign(base, { kind: 'task', estimate_min: dur, due_date: due, repeat: rp,
+          repeatText: TB.rrule.toText(Object.assign({ dtstart: due }, rp)) + (ev.mode === 'after_completion' ? ' after completion' : '') });
+      }
       if (deadline) return Object.assign(base, { kind: 'deadline', effort_min: dur });
       return Object.assign(base, { kind: 'task', estimate_min: dur, due_date: date });
     }
@@ -230,17 +262,20 @@
     Object.assign(base, { date: day, start_min: start, end_min: end });
     if (!repeat && every == null) return Object.assign(base, { kind: 'block' });
     if (deadline) return fail('A repeating block cannot carry a deadline {…}; add the deadline on its own');
-    let rrule, mode = 'schedule';
-    if (every != null) ({ rrule, mode } = TB.nlrepeat.parse(toks, every, rctx(day)));
+    let rrule, mode = 'schedule', until = null, count = null, from = day;
+    if (every != null) {
+      try { ({ rrule, mode, until, count, from } = repeatOf(day)); } catch (e) { return fail(e.message); }
+    }
     else {
       const wkst = TB.rrule.WD[ctx.weekStart == null ? 1 : ctx.weekStart];
       const byday = repeat === 'daily' ? '' : ';BYDAY=' + (repeat === 'weekdays' ? 'MO,TU,WE,TH,FR' : TB.rrule.WD[D.dow(day)]);
       rrule = 'FREQ=' + (repeat === 'daily' ? 'DAILY' : 'WEEKLY') + ';INTERVAL=1' + byday + ';WKST=' + wkst;
     }
     if (mode === 'after_completion') return fail('every! (repeat after completion) is for tasks; drop the time or the !');
-    const dtstart = TB.rrule.snapDtstart(rrule, day);
+    const dtstart = TB.rrule.snapDtstart(rrule, from);
     if (!dtstart) return fail('This repeat never happens');
-    return Object.assign(base, { kind: 'rule', rrule, date: dtstart, repeatText: TB.rrule.toText({ rrule, dtstart }) });
+    if (until && until < dtstart) return fail('The repeat ends before it starts');
+    return Object.assign(base, { kind: 'rule', rrule, date: dtstart, until, count, repeatText: TB.rrule.toText({ rrule, dtstart, until, count }) });
   }
 
   TB.quickadd = { parse };

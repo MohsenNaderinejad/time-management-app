@@ -118,5 +118,33 @@
     return { kind: 'split', old, rule: nr, moveDates: moved, pauseOps, overrides: overrideActions(nr, overrides, d, rdates) };
   }
 
-  TB.recurrence = { expand, fromBlock, ruleCtx, planSplit, planAll, shiftRule, isFirst, occurs };
+  // Repeating task (PROMPTv3 6.8): the due date after completing or skipping `current` on `today`, or null when
+  // the series is over. rc = ruleCtx(...) for the rule; done = completions so far, this one included (COUNT for every!).
+  function nextTaskDate(rule, current, today, rc, done) {
+    if (rule.mode !== 'after_completion') {
+      // Future dates only, no back-fill (Todoist).
+      const from = current >= today ? current : D.addDays(today, -1);
+      return RR.nextAfter(rule, from, rc);
+    }
+    if (rule.count && done >= rule.count) return null;
+    const p = RR.parse(rule.rrule), I = p.interval;
+    const step = (d) => {
+      if (p.freq === 'DAILY') return D.addDays(d, I);
+      if (p.freq === 'WEEKLY') {
+        let x = D.addDays(d, 7 * I);
+        const want = p.byday.map((b) => b.wd);
+        if (want.length) while (!want.includes(RR.dow(RR.dn(x)))) x = D.addDays(x, 1); // first BYDAY match on or after
+        return x;
+      }
+      return D.addMonthsG(d, p.freq === 'MONTHLY' ? I : 12 * I); // clamped to the month's last day
+    };
+    const ex = new Set(rc.exdates || []), hol = rule.skip_holidays && rc.holidays;
+    const blocked = (d) => ex.has(d) || (rc.pauses || []).some((q) => d >= q.start_date && (!q.end_date || d <= q.end_date)) || (hol && hol.has(d));
+    let d = step(today);
+    for (let i = 0; i < 1000 && blocked(d); i++) d = step(d);
+    if (blocked(d) || (rule.until && d > rule.until)) return null; // COUNT here counts completions, not dates
+    return d;
+  }
+
+  TB.recurrence = { expand, fromBlock, ruleCtx, planSplit, planAll, shiftRule, isFirst, occurs, nextTaskDate };
 })();
