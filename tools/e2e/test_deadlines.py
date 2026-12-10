@@ -44,7 +44,7 @@ r = row('Algo HW3')
 T.check('saved with wall time + zone and cached instant', r and r['due_min'] == 1439 and r['tz'] == 'Etc/GMT+12' and r['effort_min'] == 240
         and r['due_ts'] == J(f"TB.tz.instantOf('{add(3)}', 1439, 'Etc/GMT+12')"), r)
 txt = J("document.querySelector('.deadline[data-deadline-id] .deadline-meta').textContent")
-T.check('panel row shows the AoE date and time first', (J(f"TB.dates.label('{add(3)}')") + ' 23:59 AoE') in txt, txt)
+T.check('panel row shows the AoE time first, then yours', txt.startswith('23:59 AoE · ') and 'Tehran' in txt, txt)
 T.check('chip is "3 days left" or close (calendar days)', 'days left' in J("document.querySelector('.deadline .dl-chip').textContent"), J("document.querySelector('.deadline .dl-chip').textContent"))
 
 # second deadline on the same day: the hint counts the first
@@ -87,7 +87,7 @@ J("TB.state.setView('week')"); time.sleep(0.3)
 J(f"TB.repo.createDeadline({{title: 'Old form', kind: 'paperwork', due_date: '{add(-2)}', due_min: 600, tz: 'UTC'}})")
 time.sleep(0.3)
 T.check('overdue group lists it with one short pill', J("""(() => { const li = [...document.querySelectorAll('.deadline')].find((x) => x.textContent.includes('Old form'));
-  return !!li && li.dataset.tier === 'overdue' && li.closest('section').getAttribute('aria-label') === 'Overdue' && /^\\d+[dh] late$/.test(li.querySelector('.dl-chip').textContent); })()"""))
+  return !!li && li.dataset.tier === 'overdue' && li.closest('section').getAttribute('aria-label') === 'Overdue' && /^\\d+( days|h) late$/.test(li.querySelector('.dl-chip').textContent); })()"""))
 J("[...document.querySelectorAll('.deadline')].find((x) => x.textContent.includes('Old form')).querySelector('.dl-row').click()"); time.sleep(0.3)
 T.check('tapping the row expands it with the late actions', J("!![...document.querySelectorAll('.deadline.is-open')].find((x) => x.textContent.includes('Old form')).querySelector('[aria-label^=\"Submitted late\"]')"))
 J("[...document.querySelectorAll('.deadline')].find((x) => x.textContent.includes('Old form')).querySelector('[aria-label^=\"Mark missed\"]').click()")

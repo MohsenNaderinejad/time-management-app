@@ -187,7 +187,7 @@
 
   --block-radius: 8px;
   --block-border-w: 4px;
-  --block-pad: 4px 8px;
+  --block-pad: 6px 8px 6px 9px;
   --block-selected: var(--accent);
   --block-overlap: var(--warning);
 

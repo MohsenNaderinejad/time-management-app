@@ -80,7 +80,7 @@
       h('div', { class: 'task-title' }, t.title),
       t.notes ? h('div', { class: 'task-desc' }, t.notes) : null,
       h('div', { class: 'task-meta' },
-        t.priority ? h('span', { class: 'chip prio prio-' + t.priority, title: PRIORITY[t.priority] + ' priority' }, PRIORITY[t.priority]) : null,
+        t.priority ? h('span', { class: 'chip prio prio-' + t.priority, title: PRIORITY[t.priority] + ' priority' }, PRIORITY[t.priority] + ' priority') : null,
         c ? h('span', null, c.name) : null,
         t.estimate_min ? h('span', { class: 'num' }, '~' + D.fmtDuration(t.estimate_min)) : null,
         t.due_date && done ? h('span', null, 'Due ' + D.label(t.due_date)) : null,

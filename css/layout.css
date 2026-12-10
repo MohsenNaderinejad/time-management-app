@@ -35,7 +35,7 @@
   min-width: 0;
   flex: 0 0 auto;  /* the period matters more than quick-add's placeholder */
 }
-.period-alt { margin-inline-start: var(--space-2); font: 500 var(--fs-13) var(--font-sans); color: var(--text-muted); }
+.period-alt { margin-left: var(--space-3); /* physical: the Persian text is RTL, so "start" is its right side */ font: 500 var(--fs-13) var(--font-sans); color: var(--text-muted); }
 .topbar-spacer { flex: 1 1 0; min-width: var(--space-2); }
 .topbar-actions { display: flex; align-items: center; gap: var(--space-1); flex: none; }
 

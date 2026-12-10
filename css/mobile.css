@@ -112,6 +112,14 @@
   .cal[style*="--cols: 1"] .cal-dayhead .meta { display: block; }
   .cal-dayhead .dom { font-size: var(--fs-16); }
   .cal-dayhead button { flex-direction: column; gap: 0; align-items: flex-start; }
+  /* Phone week (7 columns of ~50px): title only, small, allowed to break inside words; the time is in the block's sheet. */
+  .cal:not([style*="--cols: 1"]) .block { padding: 4px 3px 4px 5px; border-left-width: 3px; }
+  .cal:not([style*="--cols: 1"]) .block-title { font-size: 11px; line-height: 1.25; }
+  .cal:not([style*="--cols: 1"]) .block-title span { overflow-wrap: anywhere; -webkit-line-clamp: 4; }
+  .cal:not([style*="--cols: 1"]) .block-title svg, .cal:not([style*="--cols: 1"]) .block-time, .cal:not([style*="--cols: 1"]) .class-type { display: none; }
+  .cal:not([style*="--cols: 1"]) .dl-marker-flag { padding: 2px 4px; gap: 2px; font-size: 11px; }
+  .cal:not([style*="--cols: 1"]) .dl-marker-flag span:last-child { display: none; }
+  .cal:not([style*="--cols: 1"]) .dl-allday { padding: 2px 4px; font-size: 11px; }
 
   /* Month: a dot row per day + total hours; tap → day */
   .month-head div { padding: var(--space-1); text-align: center; font-size: var(--fs-11); }

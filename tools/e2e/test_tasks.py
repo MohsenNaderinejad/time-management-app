@@ -40,7 +40,7 @@ T.check('add: form resets text fields', J("document.getElementById('inbox-title'
 order = [x['title'] for x in tasks()]
 T.check('sort: high priority first, then low, then none', order == ['Write lab report', 'Low thing', 'Plain task'], order)
 T.check('card: shows description preview', 'Cite the OS book.' in J("document.querySelector('.task .task-desc').textContent"))
-T.check('card: priority chip has text, not just color', J("document.querySelector('.task .chip.prio').textContent") == 'High')
+T.check('card: priority chip has text, not just color', J("document.querySelector('.task .chip.prio').textContent") == 'High priority')
 
 # Edit dialog: change priority and description
 J(f"[...document.querySelectorAll('.task')].find(li=>li.textContent.includes('Plain task')).querySelector('[aria-label^=\"Edit\"]').click()")

@@ -67,11 +67,11 @@
 
   // When it is due, with its date: "Thu 10 Dec · 14:00" · "Thu 10 Dec · all day" in the local zone; from another zone
   // both clocks: "Sat 12 Dec 23:59 AoE · Sun 13 Dec 15:29 Tehran" (the second date only when it differs).
-  // The panel's compact pill: "8d late", "5h late", "19h 46m", "3 days left", "Fri · 9 days". Same tiers as chip().
+  // The panel's compact pill: "8 days late", "5h late", "19h 46m", "3 days left", "Fri · 9 days". Same tiers as chip().
   function chipShort(d, now, zone) {
     const c = chip(d, now, zone);
     const m = /^overdue by (?:(\d+) days|(\d+)h \d+m)$/.exec(c);
-    if (m) return (m[1] ? m[1] + 'd' : m[2] + 'h') + ' late';
+    if (m) return m[1] ? m[1] + ' days late' : m[2] + 'h late';
     return c;
   }
   function dueText(d, zone) {

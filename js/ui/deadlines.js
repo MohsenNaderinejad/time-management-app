@@ -126,7 +126,18 @@
   let overdueAll = false;
   const OVERDUE_PEEK = 3;
   // "Fri 11 Dec 23:59" in your zone; "Sun 13 Dec 23:59 AoE" when the deadline keeps another zone (yours shows expanded).
-  const dueShort = (d) => { const p = DL.dueText(d, zone()).split(' · '); return d.due_min == null ? p[0] : p.length > 1 && /\d\d:\d\d/.test(p[1]) && !/ /.test(p[1].trim()) ? p[0] + ' ' + p[1] : p[0]; };
+  // Meta line time: "23:59" in your zone, "All day", or "23:59 AoE · 02:29 yours" when the deadline keeps another zone.
+  const dueShort = (d) => {
+    if (d.due_min == null) return 'All day';
+    const p = DL.dueText(d, zone()).split(' · ');
+    return p.length > 1 && /^\d\d:\d\d$/.test(p[1].trim()) ? p[1] : DL.dueText(d, zone()).replace(/^\S+ \S+ \S+ /, '');
+  };
+  // Calendar-page tile with the local due day: "TUE / 1", tinted by how close it is (like an event card's date).
+  function dateTile(d) {
+    const ld = DL.localDue(d, zone()).date;
+    const parts = D.label(ld).split(' ');
+    return h('span', { class: 'dl-date', 'aria-hidden': 'true', title: D.label(ld, { year: true }) }, h('small', null, parts[0]), h('b', { class: 'num' }, parts[1]), h('small', null, parts[2] || ''));
+  }
   function rowEl(d, now, sl) {
     const t = DL.shownTier(DL.tier(d, now), sl);
     const c = st.cat(d.category_id);
@@ -140,20 +151,20 @@
     const toggle = () => { if (isX) expanded.delete(key); else expanded.add(key); TB.inbox.render(); };
     return h('li', { class: 'deadline' + (isX ? ' is-open' : ''), 'data-deadline-id': key, 'data-tier': t, style: { '--cat': c ? c.color : null } },
       h('button', { type: 'button', class: 'deadline-main dl-row', 'aria-expanded': String(isX), onclick: toggle },
-        h('span', { class: 'dl-flag', 'aria-hidden': 'true' }, icon('flag', 14)),
+        dateTile(d),
         h('span', { class: 'dl-text' },
           h('span', { class: 'deadline-title' }, d.title),
           h('span', { class: 'deadline-meta' },
             h('span', { class: 'num' }, dueShort(d)),
-            course ? h('span', null, course.title) : c ? h('span', null, c.name) : null,
+            h('span', null, [course ? course.title : c ? c.name : null, KIND_LABEL[d.kind]].filter(Boolean).join(' · ')),
             d.series_id ? h('span', { class: 'dl-repeat', title: repeatText(d) }, icon('repeat', 12), repeatText(d)) : null,
             stepsText(d) ? h('span', { class: 'dl-steps' }, stepsText(d)) : null,
             extendedFrom(d) ? h('span', { class: 'dl-extended' }, extendedFrom(d)) : null,
             news ? h('span', { class: 'dl-news', 'data-slack': sl.state }, SLACK_LABEL[sl.state] + (sl.U ? ' · ' + D.fmtDuration(sl.U) + ' to plan' : '')) : null)),
         h('span', { class: 'chip dl-chip num', 'data-tier': t, 'data-time-tier': DL.tier(d, now), 'data-countdown': key, 'data-countdown-mode': 'short', title: DL.chip(d, now, zone()) }, DL.chipShort(d, now, zone()))),
       isX ? h('div', { class: 'dl-expand' },
-        h('p', { class: 'dl-due' }, open ? h('span', { class: 'dl-live num', 'data-countdown': key, 'data-countdown-mode': 'full' }, '') : null, open ? ' · ' : '',
-          KIND_LABEL[d.kind], d.informational ? ' · info' : d.hardness === 'soft' ? ' · soft' : '',
+        h('p', { class: 'dl-due' }, open ? [h('span', { class: 'dl-live num', 'data-countdown': key, 'data-countdown-mode': 'full' }, ''), late ? '' : ' left'] : null,
+          d.informational ? ' · for information' : d.hardness === 'soft' ? ' · soft deadline' : '',
           d.tz !== zone() && d.due_min != null ? ' · ' + DL.dueText(d, zone()) : ''),
         open && !late ? slackLine(sl) : null,
         h('div', { class: 'deadline-actions' },

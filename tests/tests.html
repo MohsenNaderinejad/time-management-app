@@ -91,17 +91,20 @@ window.addEventListener('DOMContentLoaded', () => {
   const blk = (key, s, e, extra) => Object.assign({ key, start_min: s, end_min: e, title: key, status: 'planned' }, extra);
   test('layout: touching blocks do not overlap and get full width', () => {
     const m = TB.layout.layoutDay([blk('a', 540, 600), blk('b', 600, 660)]);
-    eq(m.get('a'), { col: 0, cols: 1, overlapsWith: [] });
-    eq(m.get('b'), { col: 0, cols: 1, overlapsWith: [] });
+    eq(m.get('a'), { col: 0, cols: 1, overlapsWith: [], x: 0, w: 1 });
+    eq(m.get('b'), { col: 0, cols: 1, overlapsWith: [], x: 0, w: 1 });
   });
   test('layout: overlapping blocks side by side and flagged', () => {
     const m = TB.layout.layoutDay([blk('a', 540, 660), blk('b', 600, 700), blk('c', 700, 720)]);
     eq(m.get('a').cols, 2); eq(m.get('b').cols, 2); ok(m.get('a').col !== m.get('b').col);
-    eq(m.get('a').overlapsWith, ['b']); eq(m.get('c'), { col: 0, cols: 1, overlapsWith: [] });
+    eq(m.get('a').overlapsWith, ['b']); eq(m.get('c'), { col: 0, cols: 1, overlapsWith: [], x: 0, w: 1 });
+    // b starts an hour into a: a stack (a full width, b indented), not two thin columns
+    eq([m.get('a').x, m.get('a').w], [0, 1]); ok(m.get('b').x > 0 && m.get('b').x < 0.5 && m.get('b').w > 0.5);
   });
   test('layout: column reuse inside a cluster (3 blocks, 2 columns)', () => {
     const m = TB.layout.layoutDay([blk('a', 0, 120), blk('b', 0, 60), blk('c', 60, 120)]);
     eq(m.get('a').cols, 2); eq(m.get('b').col, m.get('c').col);
+    eq(m.get('b').w, 0.5); // a and b start together: side by side
     eq(m.get('b').overlapsWith, ['a']);
   });
   test('layout: cancelled tombstones are never laid out', () => {

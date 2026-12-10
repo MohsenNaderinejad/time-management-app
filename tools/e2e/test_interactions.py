@@ -69,7 +69,7 @@ J(f"TB.repo.createBlock({{date:'{D1}', start_min:960, end_min:1020, title:'Touch
 time.sleep(0.3)
 flags = J("[...document.querySelectorAll('.block')].map(b=>[b.querySelector('.block-title span').textContent, b.classList.contains('is-overlap'), b.style.getPropertyValue('--w')])")
 fd = {f[0]: f for f in flags}
-T.check('overlap: side by side and flagged', fd['Deep work'][1] and fd['Overlapper'][1] and fd['Deep work'][2] == '0.5', flags)
+T.check('overlap: a later start stacks (indented, still wide) and both are flagged', fd['Deep work'][1] and fd['Overlapper'][1] and fd['Deep work'][2] == '1' and 0.5 <= float(fd['Overlapper'][2]) < 1, flags)
 T.check('overlap: touching not flagged', not fd['Toucher'][1], fd['Toucher'])
 T.check('overlap: tooltip', 'Overlaps with: Overlapper' in J("document.querySelector('.block[data-key=\"b1\"]').title"))
 

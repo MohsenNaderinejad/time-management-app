@@ -395,16 +395,16 @@ kbd, .kbd {
 .inbox-section-title.is-overdue { color: var(--danger); }
 .dl-group h3 { margin-top: var(--space-3); }
 /* Deadline rows (redesign 2026-12): one line + meta, one status pill, expand in place. */
-.dl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .deadline {
-  position: relative; border-radius: var(--radius-md);
-  border-left: 3px solid var(--cat, var(--border-strong));
+  position: relative; border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
   background: var(--surface);
 }
 .deadline.is-open { box-shadow: var(--shadow-paper); outline: 1px solid var(--border); }
 .dl-row {
-  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 48px;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-2);
+  display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
   border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: inherit;
 }
 .dl-row:hover { background: var(--surface-2); }
@@ -412,7 +412,18 @@ kbd, .kbd {
 .dl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .deadline[data-tier="closed"] .deadline-title, .deadline[data-tier="past"] .deadline-title { color: var(--text-muted); text-decoration: line-through; }
 .dl-flag { color: var(--tier); display: inline-flex; flex: none; }
-.deadline-title { font-size: var(--fs-13); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Date tile (like an event card's): weekday, day number, month; tinted by tier. */
+.dl-date {
+  flex: none; width: 42px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 3px 0;
+  border-radius: var(--radius-md); background: color-mix(in srgb, var(--tier, var(--text-faint)) 12%, var(--surface)); color: var(--text);
+  line-height: 1.1;
+}
+.dl-date small { font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.dl-date b { font: 600 var(--fs-16)/1.15 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; }
+.deadline[data-tier="overdue"] .dl-date { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.deadline[data-tier="overdue"] .dl-date b { color: var(--danger); }
+.deadline-title { font-size: var(--fs-14); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.deadline.is-open .deadline-title { display: block; }
 .deadline.is-open .deadline-title { white-space: normal; overflow-wrap: anywhere; }
 .deadline-meta { display: flex; gap: var(--space-2); font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .deadline-meta > span { flex: none; }
@@ -422,7 +433,7 @@ kbd, .kbd {
 .dl-news[data-slack="cant"] { color: var(--danger); }
 .dl-chip { flex: none; height: 22px; padding: 0 8px; white-space: nowrap; color: var(--text); background: color-mix(in srgb, var(--tier) 16%, var(--surface)); }
 .dl-chip[data-tier="overdue"] { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); color: var(--danger); font-weight: 600; }
-.dl-expand { display: flex; flex-direction: column; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3) calc(var(--space-2) + 22px); font-size: var(--fs-13); }
+.dl-expand { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-1) var(--space-3) var(--space-3) calc(var(--space-2) + 42px + var(--space-3)); font-size: var(--fs-13); border-top: 1px dashed var(--border); }
 .dl-expand p { margin: 0; }
 .dl-due { color: var(--text-muted); }
 .deadline-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -664,8 +675,10 @@ dialog.dlg.dlg-tall > .dlg-body { flex: 1; overflow-y: auto; }
 .dl-menu { margin-left: auto; }
 
 /* Inbox rows (redesign 2026-12): flatter cards, one-line description, due as a right pill. */
-.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.task-list .task { margin-bottom: 0; box-shadow: none; border-top-color: transparent; border-right-color: transparent; border-bottom-color: transparent; border-left-width: 3px; padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.task-list .task { margin-bottom: 0; box-shadow: none; border-left-width: 4px; border-radius: var(--radius-lg); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-3); gap: var(--space-3); align-items: center; }
+.task-list .task-title { font-size: var(--fs-14); line-height: 1.35; }
+.task-list .task-meta { margin-top: 3px; gap: var(--space-1) var(--space-3); }
 .task-list .task:hover { background: var(--surface-2); }
 .task-list .task-desc { -webkit-line-clamp: 1; }
 .task-due { flex: none; align-self: center; height: 22px; padding: 0 8px; white-space: nowrap; background: var(--surface-2); color: var(--text-muted); }

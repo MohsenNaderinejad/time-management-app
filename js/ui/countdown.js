@@ -1,5 +1,5 @@
 // One shared ticker for every countdown on screen (PROMPTv3 7.3). Elements carry data-countdown="<deadline id>" and
-// data-countdown-mode="full" (12d 04h 31m 09s), "chip" (7.4 chip text) or "short" (panel pill: "8d late"). Text is recomputed from Date.now() on every
+// data-countdown-mode="full" (12d 04h 31m 09s), "chip" (7.4 chip text) or "short" (panel pill: "8 days late"). Text is recomputed from Date.now() on every
 // tick, never decremented, so a sleeping or throttled tab cannot drift. 1 Hz only while a countdown that shows seconds
 // is on screen and the page is visible; otherwise once a minute; hidden page → stopped; visible again → tick at once.
 // Also keeps the app badge (overdue or due within 24 h) and re-renders when a deadline crosses a tier.

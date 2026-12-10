@@ -39,8 +39,9 @@
       style: {
         top: (top - g.dayStart) * g.ppm + 'px',
         height: Math.max(height - 1, 10) + 'px',
-        '--x': lay ? lay.col / lay.cols : 0,
-        '--w': lay ? 1 / lay.cols : 1,
+        '--x': lay ? lay.x : 0,
+        '--w': lay ? lay.w : 1,
+        zIndex: lay && lay.col ? String(1 + lay.col) : null,
         '--cat': c ? c.color : null,
         '--proj': proj && proj.color ? proj.color : null,
       },
