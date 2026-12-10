@@ -188,7 +188,7 @@
             h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-series-options', title: 'Pause, skip holidays, extra or skipped dates', onclick: () => TB.series.open(rule.id) }, 'Options…')) : null,
           isNew ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Status'), statusPills),
           task ? h('p', { class: 'field-hint' }, 'From task: ', h('strong', null, task.title), task.status === 'done' ? ' (done)' : '') : null,
-          TB.dom.more(!!((rule ? rule.project_id : v.project_id) || v.deadline_id || f.locked.checked || v.notes),
+          TB.dom.more('More options', !!((rule ? rule.project_id : v.project_id) || v.deadline_id || f.locked.checked || v.notes),
             h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'bd-project' }, 'Project'), f.project),
               f.deadline ? h('div', { class: 'field' }, h('label', { for: 'bd-deadline' }, 'For deadline'), f.deadline) : null),
             h('label', { class: 'radio-row', for: 'bd-locked', title: 'Never swapped, bumped or shifted' + (rule ? ' (every date)' : '') }, f.locked, icon('lock', 14), ' Locked'),

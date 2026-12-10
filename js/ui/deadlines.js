@@ -717,7 +717,7 @@
           h('div', { class: 'row' }, field('dl-date', 'Due', f.date, dateHint), field('dl-time', 'Time', f.time, zoneHint)),
           h('div', { class: 'row' }, field('dl-kind', 'Kind', f.kind), field('dl-cat', 'Category', f.cat)),
           stepsBox,
-          TB.dom.more(advanced,
+          TB.dom.more('More options', advanced,
             f.tpl ? field('dl-template', 'Start from a template', f.tpl) : null,
             f.repeat ? field('dl-repeat', 'Repeat', f.repeat) : null,
             h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'dl-tz' }, 'Time zone'), f.tz, f.tzOther), field('dl-prio', 'Priority', f.prio)),

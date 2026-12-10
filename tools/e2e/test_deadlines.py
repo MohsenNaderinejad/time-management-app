@@ -149,6 +149,14 @@ J("TB.repo.createDeadline({title: 'In an hour', due_date: TB.tz.wallOf(Date.now(
 want = J("TB.repo.listDeadlines().filter((d) => TB.deadlines.isOpen(d) && !d.informational && TB.deadlines.instant(d) - Date.now() < 864e5).length")
 T.check('app badge counts overdue + due within 24 h', J("window.__badge") == want and want >= 1, (J("window.__badge"), want))
 
+# ---- More options: folded on a new deadline, open on one that uses a folded field ----
+J("void TB.deadlinesUI.openDialog(null)"); c.wait("document.getElementById('dl-form')", 3)
+T.check('new deadline: More options folded', J("document.querySelector('#dl-form .more-opts').open") is False)
+J("document.querySelectorAll('dialog[open]').forEach((d) => d.close(''))"); time.sleep(0.3)
+J("void TB.deadlinesUI.openDialog(TB.repo.listDeadlines().find((d) => d.effort_min > 0))"); c.wait("document.getElementById('dl-form')", 3)
+T.check('deadline with effort: More options open', J("document.querySelector('#dl-form .more-opts').open") is True)
+J("document.querySelectorAll('dialog[open]').forEach((d) => d.close(''))"); time.sleep(0.3)
+
 # ---- reminders: kind defaults, toggles, saved; exported as VALARMs ----
 J("void TB.deadlinesUI.openDialog(null)"); c.wait("document.getElementById('dl-form')", 3)
 pressed = lambda: JS("[...document.querySelectorAll('.rem-toggle[aria-pressed=\"true\"]')].map((b) => +b.dataset.min)")

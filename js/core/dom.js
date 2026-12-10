@@ -40,7 +40,6 @@
     left: '<path d="m15 18-6-6 6-6"/>',
     flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
-    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
@@ -184,8 +183,8 @@
   }
 
   // Progressive disclosure for forms: the rarely used fields, folded. Opens by itself when one of them is in use.
-  function more(open, ...kids) {
-    return h('details', { class: 'more-opts', open: !!open }, h('summary', null, icon('right', 14), h('span', null, 'More options')),
+  function more(label, open, ...kids) {
+    return h('details', { class: 'more-opts', open: !!open }, h('summary', null, icon('right', 14), h('span', null, label)),
       h('div', { class: 'more-opts-body' }, ...kids.flat().filter(Boolean)));
   }
 

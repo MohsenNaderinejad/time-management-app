@@ -366,12 +366,10 @@
       h('div', { class: 'row' }, field('pe-status', 'Status', f.status), field('pe-priority', 'Priority', f.priority), field('pe-color', 'Color', f.color)),
       isNew ? h('div', { class: 'row' }, field('pe-fdate', 'Due', f.fdate), field('pe-ftime', 'Time', f.ftime)) : null,
       h('div', { class: 'row' }, field('pe-cat', 'Category', f.cat), field('pe-course', 'Course', f.course)),
-      h('details', { class: 'pe-more', open: !isNew && !!(v.effort_min || v.start_date || v.url || v.description) },
-        h('summary', null, 'More'),
-        h('div', { class: 'stack' },
-          h('div', { class: 'row' }, field('pe-effort', 'Total hours', f.effort), field('pe-start', 'Starts', f.start)),
-          field('pe-url', 'Link', f.url),
-          field('pe-desc', 'Notes', f.desc)))];
+      TB.dom.more('More options', !isNew && !!(v.effort_min || v.start_date || v.url || v.description),
+        h('div', { class: 'row' }, field('pe-effort', 'Total hours', f.effort), field('pe-start', 'Starts', f.start)),
+        field('pe-url', 'Link', f.url),
+        field('pe-desc', 'Notes', f.desc))];
     // Throws a message for the form to show.
     function save() {
       const title = f.title.value.trim();
