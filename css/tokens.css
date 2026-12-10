@@ -1,7 +1,7 @@
 /* Timebox design tokens. Three layers: primitive → semantic → component.
    Components reference semantic or component tokens only, never primitives or raw hex.
-   Theme: <html data-theme="light|dark|system">. "system" follows prefers-color-scheme.
-   Theme "Paper Planner" (v2). Source of the values: docs/design/style-decision.md */
+   Theme: <html data-theme="dark|light|system">. "system" follows prefers-color-scheme.
+   Theme "Night" (2026-12): dark first, cool, one font (Inter). Replaces "Paper Planner" (docs/design/style-decision.md). */
 
 /* ---------- 1. Primitives (raw values, theme independent) ---------- */
 /* Fonts are bundled (assets/fonts, OFL): offline, no third-party requests. */
@@ -14,36 +14,39 @@
   src: url("../assets/fonts/vazirmatn-arabic-wght-normal.woff2") format("woff2");
   unicode-range: U+0600-06FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFF; /* only loaded when Persian text is on screen */
 }
-@font-face {
-  font-family: "Fraunces"; font-style: normal; font-weight: 100 900; font-display: swap;
-  src: url("../assets/fonts/fraunces-latin-wght-normal.woff2") format("woff2");
-}
 
 :root {
-  /* Paper planner: warm paper, green-black ink, fern green, marigold */
-  --paper-50: #fdfcf8;
-  --paper-100: #f7f4ec;
-  --paper-200: #efeadf;
-  --paper-300: #e3dccd;
-  --paper-400: #cbc1ae;
-  --ink-900: #1f2a24;
-  --ink-700: #4b5750;
-  --ink-600: #5f6a63;
-  --night-950: #121814;
-  --night-900: #19201b;
-  --night-800: #222a24;
-  --night-700: #2f3831;
-  --fern-50: #ebf2ec;
-  --fern-300: #8fc29b;
-  --fern-600: #3f6e4e;
-  --fern-700: #325a3f;
-  --marigold-300: #f0b54a;
-  --marigold-600: #b9780b;
-  --terracotta-600: #b3452a;
+  /* Night: deep slate, frost text, iris (periwinkle) accent. Light variant: mist + slate. */
+  --night-950: #0b0e14;
+  --night-900: #11151e;
+  --night-800: #181d29;
+  --night-700: #212837;
+  --night-600: #2c3546;
+  --night-line: #1e2431;
+  --frost-100: #e7ebf3;
+  --frost-400: #9aa4b8;
+  --frost-500: #8590a8;
+  --iris-300: #a9b8ff;
+  --iris-400: #8da0ff;
+  --iris-600: #4a5fd8;
+  --iris-700: #3d4fbd;
+  --mint-400: #5ed3a4;
+  --mint-600: #12825a;
+  --amber-400: #f3b55a;
+  --amber-600: #a8620a;
+  --rose-400: #ff7b8a;
+  --rose-600: #c92a3e;
+  --mist-100: #f3f5f9;
+  --mist-150: #eceff5;
+  --mist-200: #e2e6ee;
+  --mist-300: #cfd5e1;
+  --slate-500: #5c667a;
+  --slate-600: #4a5366;
+  --slate-900: #141a26;
   --white: #ffffff;
 
   --font-sans: "Inter", "Vazirmatn", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-serif: "Fraunces", "Vazirmatn", Georgia, "Times New Roman", serif;
+  --font-serif: var(--font-sans); /* Night uses one family; the name stays so components need no change */
   --font-mono: ui-monospace, "Cascadia Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
 
   --fs-11: 11px;
@@ -72,97 +75,97 @@
   --dur-base: 180ms;
 }
 
-/* ---------- 2. Semantic (light is the default) ---------- */
+/* ---------- 2. Semantic (dark "Night" is the default) ---------- */
 :root {
-  color-scheme: light;
-  --bg: var(--paper-100);
-  --surface: var(--paper-50);
-  --surface-2: var(--paper-200);
-  --surface-3: var(--paper-300);
-  --text: var(--ink-900);
-  --text-muted: var(--ink-700);
-  --text-faint: var(--ink-600);
-  --border: var(--paper-200);
-  --border-strong: var(--paper-300);
-  --accent: var(--fern-600);
-  --accent-hover: var(--fern-700);
-  --on-accent: var(--paper-50);
-  --accent-soft: var(--fern-50);
-  --highlight: var(--marigold-600);
-  --danger: var(--terracotta-600);
-  --on-danger: var(--white);
-  --success: var(--fern-600);
-  --warning: var(--marigold-600);
-  --now: var(--marigold-600);
-  --focus-ring: var(--fern-600);
-  --scrim: rgb(31 42 36 / .35);
-  --shadow-1: 0 1px 2px rgb(60 48 20 / .06), 0 6px 16px rgb(60 48 20 / .08);
-  --shadow-2: 0 2px 8px rgb(60 48 20 / .08), 0 20px 48px rgb(60 48 20 / .16);
-  --shadow-paper: 0 1px 0 rgb(60 48 20 / .06);
-  --tint: 18%;            /* category color share in block backgrounds */
-  --tint-done: 8%;
-}
-
-:root[data-theme="dark"] {
-    color-scheme: dark;
-    --bg: var(--night-950);
-    --surface: var(--night-900);
-    --surface-2: var(--night-800);
-    --surface-3: var(--night-700);
-    --text: var(--paper-100);
-    --text-muted: #bcb5a8;
-    --text-faint: #9a9386;
-    --border: #2b342d;
-    --border-strong: #3d473f;
-    --accent: var(--fern-300);
-    --accent-hover: #a9d2b2;
-    --on-accent: var(--night-950);
-    --accent-soft: color-mix(in srgb, var(--fern-300) 13%, var(--night-900));
-    --highlight: var(--marigold-300);
-    --danger: #ec8b70;
-    --on-danger: var(--night-950);
-    --success: var(--fern-300);
-    --warning: var(--marigold-300);
-    --now: var(--marigold-300);
-    --focus-ring: var(--fern-300);
-    --scrim: rgb(0 0 0 / .55);
-    --shadow-1: 0 1px 2px rgb(0 0 0 / .35), 0 6px 16px rgb(0 0 0 / .3);
-    --shadow-2: 0 2px 8px rgb(0 0 0 / .4), 0 20px 48px rgb(0 0 0 / .5);
-    --shadow-paper: 0 1px 0 rgb(0 0 0 / .25);
-    --tint: 26%;
-    --tint-done: 11%;
-}
-
-/* "system" (and no attribute yet) follows the OS. Same values as [data-theme="dark"]. */
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"], :root:not([data-theme]) {
       color-scheme: dark;
       --bg: var(--night-950);
       --surface: var(--night-900);
       --surface-2: var(--night-800);
       --surface-3: var(--night-700);
-      --text: var(--paper-100);
-      --text-muted: #bcb5a8;
-      --text-faint: #9a9386;
-      --border: #2b342d;
-      --border-strong: #3d473f;
-      --accent: var(--fern-300);
-      --accent-hover: #a9d2b2;
+      --text: var(--frost-100);
+      --text-muted: var(--frost-400);
+      --text-faint: var(--frost-500);
+      --border: var(--night-line);
+      --border-strong: var(--night-600);
+      --accent: var(--iris-400);
+      --accent-hover: var(--iris-300);
       --on-accent: var(--night-950);
-      --accent-soft: color-mix(in srgb, var(--fern-300) 13%, var(--night-900));
-      --highlight: var(--marigold-300);
-      --danger: #ec8b70;
+      --accent-soft: color-mix(in srgb, var(--iris-400) 14%, var(--night-900));
+      --highlight: var(--amber-400);
+      --danger: var(--rose-400);
       --on-danger: var(--night-950);
-      --success: var(--fern-300);
-      --warning: var(--marigold-300);
-      --now: var(--marigold-300);
-      --focus-ring: var(--fern-300);
-      --scrim: rgb(0 0 0 / .55);
-      --shadow-1: 0 1px 2px rgb(0 0 0 / .35), 0 6px 16px rgb(0 0 0 / .3);
-      --shadow-2: 0 2px 8px rgb(0 0 0 / .4), 0 20px 48px rgb(0 0 0 / .5);
-      --shadow-paper: 0 1px 0 rgb(0 0 0 / .25);
-      --tint: 26%;
-      --tint-done: 11%;
+      --success: var(--mint-400);
+      --warning: var(--amber-400);
+      --now: var(--rose-400);
+      --focus-ring: var(--iris-300);
+      --scrim: rgb(2 4 10 / .62);
+      --shadow-1: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px rgb(0 0 0 / .35);
+      --shadow-2: 0 4px 12px rgb(0 0 0 / .45), 0 24px 64px rgb(0 0 0 / .55);
+      --shadow-paper: 0 0 0 1px rgb(255 255 255 / .02);
+      --tint: 24%;
+      --tint-done: 10%;
+}
+
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg: var(--mist-100);
+    --surface: var(--white);
+    --surface-2: var(--mist-150);
+    --surface-3: var(--mist-200);
+    --text: var(--slate-900);
+    --text-muted: var(--slate-600);
+    --text-faint: var(--slate-500);
+    --border: var(--mist-200);
+    --border-strong: var(--mist-300);
+    --accent: var(--iris-600);
+    --accent-hover: var(--iris-700);
+    --on-accent: var(--white);
+    --accent-soft: color-mix(in srgb, var(--iris-600) 9%, var(--white));
+    --highlight: var(--amber-600);
+    --danger: var(--rose-600);
+    --on-danger: var(--white);
+    --success: var(--mint-600);
+    --warning: var(--amber-600);
+    --now: var(--rose-600);
+    --focus-ring: var(--iris-600);
+    --scrim: rgb(15 23 42 / .4);
+    --shadow-1: 0 1px 2px rgb(15 23 42 / .06), 0 6px 16px rgb(15 23 42 / .08);
+    --shadow-2: 0 2px 8px rgb(15 23 42 / .08), 0 20px 48px rgb(15 23 42 / .16);
+    --shadow-paper: 0 1px 0 rgb(15 23 42 / .04);
+    --tint: 16%;
+    --tint-done: 7%;
+}
+
+/* "system" follows the OS: light only when the OS asks for it. */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    color-scheme: light;
+    --bg: var(--mist-100);
+    --surface: var(--white);
+    --surface-2: var(--mist-150);
+    --surface-3: var(--mist-200);
+    --text: var(--slate-900);
+    --text-muted: var(--slate-600);
+    --text-faint: var(--slate-500);
+    --border: var(--mist-200);
+    --border-strong: var(--mist-300);
+    --accent: var(--iris-600);
+    --accent-hover: var(--iris-700);
+    --on-accent: var(--white);
+    --accent-soft: color-mix(in srgb, var(--iris-600) 9%, var(--white));
+    --highlight: var(--amber-600);
+    --danger: var(--rose-600);
+    --on-danger: var(--white);
+    --success: var(--mint-600);
+    --warning: var(--amber-600);
+    --now: var(--rose-600);
+    --focus-ring: var(--iris-600);
+    --scrim: rgb(15 23 42 / .4);
+    --shadow-1: 0 1px 2px rgb(15 23 42 / .06), 0 6px 16px rgb(15 23 42 / .08);
+    --shadow-2: 0 2px 8px rgb(15 23 42 / .08), 0 20px 48px rgb(15 23 42 / .16);
+    --shadow-paper: 0 1px 0 rgb(15 23 42 / .04);
+    --tint: 16%;
+    --tint-done: 7%;
   }
 }
 
@@ -186,7 +189,7 @@
   --btn-ghost-bg-hover: var(--surface-2);
 
   --block-radius: 8px;
-  --block-border-w: 4px;
+  --block-border-w: 3px;
   --block-pad: 6px 8px 6px 9px;
   --block-selected: var(--accent);
   --block-overlap: var(--warning);

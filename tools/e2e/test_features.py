@@ -148,7 +148,7 @@ T.check('persian: month title in Solar Hijri, Gregorian beside it', title == ['\
 T.check('persian: month grid starts at 1 Azar', J("document.querySelectorAll('.month-cell:not(.is-out)').length") == 30)
 shot(c, 'p1-month-persian.png')
 J("TB.repo.setSettings({calendar:'gregorian'})"); J("TB.state.setView('week')"); J("TB.state.goToday()"); time.sleep(0.2)
-T.check('theme: light', J("getComputedStyle(document.body).backgroundColor") == 'rgb(247, 244, 236)')
+T.check('theme: light', J("getComputedStyle(document.body).backgroundColor") == 'rgb(243, 245, 249)')
 
 # ---- focus timer ----
 J(f"TB.repo.createBlock({{date: TB.dates.today(), start_min: Math.max(0,TB.dates.nowMin()-30), end_min: Math.min(1440, TB.dates.nowMin()+30), title: 'Focus target'}})"); time.sleep(0.3)

@@ -354,6 +354,11 @@ WHERE EXISTS (SELECT 1 FROM assessments a JOIN courses c ON c.id = a.course_id
   WHERE a.block_id = blocks.id AND c.code <> '' AND blocks.title = c.code || ' ' || a.title);
 `,
     },
+    {
+      version: 10,
+      // The "Night" theme is dark first: the untouched default ("system") becomes dark. A theme picked by hand stays.
+      up: `UPDATE settings SET value = '"dark"' WHERE key = 'theme' AND value = '"system"';`,
+    },
   ];
 
   const SETTINGS_DEFAULTS = {
@@ -361,7 +366,7 @@ WHERE EXISTS (SELECT 1 FROM assessments a JOIN courses c ON c.id = a.course_id
     day_end_hour: 24,
     slot_min: 15,
     week_start: 1,
-    theme: 'system',
+    theme: 'dark',
     default_block_min: 60,
     pomodoro_work_min: 25,
     pomodoro_break_min: 5,

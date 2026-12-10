@@ -79,7 +79,7 @@
   function writeLocalView(v) { try { localStorage.setItem('tb.view', v); } catch (_) { /* private mode */ } }
 
   function applyTheme(theme) {
-    document.documentElement.dataset.theme = theme || 'system';
+    document.documentElement.dataset.theme = theme || 'dark';
   }
 
   TB.bus.on('data:changed', () => {

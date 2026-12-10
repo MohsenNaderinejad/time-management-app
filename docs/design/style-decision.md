@@ -1,6 +1,22 @@
 # Timebox style decision
 
-## v2: "Paper Planner" (current)
+## v3: "Night" (current)
+
+Chosen after the user found v2 too busy and asked for "a better, dark and cool theme" with fewer words.
+References: ui-ux-pro-max (Minimalism / Swiss style, calm productivity), 21st dark dashboard sidebars
+and event calendars, NN/g on cutting form fields and progressive disclosure.
+
+- **Feel:** near-black blue-gray surfaces (`night-950` #0b0e14 page, `night-900`/`800` cards), soft
+  frost text, one periwinkle accent (`iris-400` #8da0ff dark, `iris-600` #4a5fd8 light). Thin borders
+  instead of shadows separate surfaces, so dialogs never melt into the page.
+- **Type:** Inter only. The serif is gone (`--font-serif` points at Inter).
+- **Calm rules:** one primary button per screen; labels of one or two words; hints go in `title`
+  tooltips, not under fields; rarely used fields go under *More options*; no status that repeats what
+  another element already says.
+- **Light theme:** a cool mist palette with the same structure, picked in Settings.
+- **Contrast:** checked by `tools/e2e/test_contrast.py` (15 pairs, all ≥ 4.5:1 for text).
+
+## v2: "Paper Planner" (replaced)
 
 Chosen by the user from four directions (ui-ux-pro-max design-system search + theme-factory palettes):
 a warm paper planner instead of the v1 generic slate/blue look.
