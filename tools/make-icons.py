@@ -9,15 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "e2e"))
 from cdp import CDP  # noqa: E402
 
-FERN = "#3f6e4e"  # the logo's own background: full-bleed icons use it behind the rounded corners
+NIGHT = "#0b0e14"  # the logo's own background: full-bleed icons use it behind the rounded corners
 SVG = (ROOT / "assets" / "logo.svg").read_text()
 
 # name, size, logo scale, background (None = transparent corners)
 ICONS = [
     ("icon-192.png", 192, 1.0, None),
     ("icon-512.png", 512, 1.0, None),
-    ("icon-maskable-512.png", 512, 0.6, FERN),   # 60 %: inside the maskable safe zone
-    ("apple-touch-icon.png", 180, 1.0, FERN),     # iOS rounds the corners itself; transparent would turn black
+    ("icon-maskable-512.png", 512, 0.6, NIGHT),   # 60 %: inside the maskable safe zone
+    ("apple-touch-icon.png", 180, 1.0, NIGHT),     # iOS rounds the corners itself; transparent would turn black
 ]
 
 c = CDP(width=600, height=600)
