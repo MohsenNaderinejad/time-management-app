@@ -147,12 +147,12 @@
     function stepTerm() {
       const t = w.term, y = w.year;
       return [
-        h('p', { class: 'field-hint' }, 'Dates take Jalali (1405/06/28) or Gregorian (2026-09-19).'),
+        null,
         h('div', { class: 'row' }, field('sw-year', 'Academic year', text('sw-year', y.label, (v) => { y.label = v; })),
           field('sw-name', 'Term', text('sw-name', t.name, (v) => { t.name = v; }))),
         field('sw-kind', 'Kind', sel('sw-kind', t.kind, [['semester', 'Semester'], ['quarter', 'Quarter'], ['summer', 'Summer'], ['intersession', 'Intersession']], (v) => { t.kind = v; })),
-        h('div', { class: 'row row-top' }, dateField('sw-start', 'Term starts (registration)', t.start_date, (g) => { t.start_date = g; }),
-          dateField('sw-end', 'Term ends (after finals)', t.end_date, (g) => { t.end_date = g; })),
+        h('div', { class: 'row row-top' }, dateField('sw-start', 'Term starts', t.start_date, (g) => { t.start_date = g; }),
+          dateField('sw-end', 'Term ends', t.end_date, (g) => { t.end_date = g; })),
       ];
     }
     function weekText() {
@@ -187,7 +187,7 @@
           h('label', { class: 'radio-row' }, (() => { const b = h('input', { type: 'checkbox', checked: !!p.suppresses_classes }); b.addEventListener('change', () => { p.suppresses_classes = b.checked ? 1 : 0; }); return b; })(), 'No classes'),
           h('label', { class: 'radio-row' }, (() => { const b = h('input', { type: 'checkbox', checked: !!p.creates_deadline }); b.addEventListener('change', () => { p.creates_deadline = b.checked; }); return b; })(), 'Deadline at the end'),
           h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { w.periods.splice(i, 1); draw(); } }, icon('trash', 14), 'Remove'))));
-      return [h('p', { class: 'field-hint' }, 'Registration, add/drop, withdrawal, exams and breaks. Leave dates empty to skip one.'), ...rows,
+      return [h('p', { class: 'field-hint' }, 'Leave empty to skip.'), ...rows,
         h('button', { type: 'button', class: 'btn btn-sm', id: 'sw-addperiod', onclick: () => { w.periods.push({ kind: 'break', title: '', start_date: '', end_date: '', suppresses_classes: 1, creates_deadline: false }); draw(); } }, icon('plus', 14), 'Add period')];
     }
     function stepHolidays() {
@@ -201,7 +201,7 @@
       const list = w.overrides.map((o, i) => h('li', null, h('span', { class: 'num' }, D.label(o.date) + ' · ' + D.alt(o.date)), ' ', o.kind === 'follows' ? 'follows ' + D.DOW_LONG[o.follows_weekday] : o.title,
         h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-label': 'Remove ' + o.title, onclick: () => { w.overrides.splice(i, 1); draw(); } }, icon('x', 14))));
       return [
-        h('p', { class: 'field-hint' }, 'Lunar holidays move every year and depend on the moon sighting, so Timebox never computes them: paste or add them.'),
+        h('p', { class: 'field-hint' }, 'Lunar holidays change each year: add them here.'),
         sugg.length ? h('fieldset', { class: 'sw-fieldset' }, h('legend', null, 'Solar holidays in this term'),
           sugg.map((x) => h('label', { class: 'radio-row' }, (() => {
             const b = h('input', { type: 'checkbox', 'data-solar': x.date, checked: w.solarPicked.has(x.date) });
@@ -256,7 +256,7 @@
           } }, 'Add pasted')))];
     }
     function stepAssess() {
-      if (!w.courses.length) return [h('p', { class: 'empty' }, 'Add courses first, or skip: assessments can be added later in the Semester view.')];
+      if (!w.courses.length) return [h('p', { class: 'empty' }, 'No courses yet. You can add these later.')];
       const rows = w.assessments.map((a, i) => h('div', { class: 'sw-card' },
         h('div', { class: 'row' }, field('sw-ac' + i, 'Course', sel('sw-ac' + i, w.courses.indexOf(a.course), w.courses.map((c, k) => [k, (c.code ? c.code + ' ' : '') + c.title]), (v) => { a.course = w.courses[+v]; })),
           field('sw-ak' + i, 'Kind', sel('sw-ak' + i, a.kind, [['quiz', 'Quiz'], ['midterm', 'Midterm'], ['final', 'Final'], ['assignment', 'Assignment'], ['project', 'Project'], ['presentation', 'Presentation'], ['other', 'Other']], (v) => { a.kind = v; }))),
@@ -265,7 +265,7 @@
           field('sw-am' + i, 'Time', text('sw-am' + i, a.due_min == null ? '' : D.fmtMin(a.due_min), (v) => { a.due_min = minOf(v); }, { type: 'time' })),
           field('sw-adur' + i, 'Minutes', text('sw-adur' + i, a.duration_min || '', (v) => { a.duration_min = +v || null; }, { type: 'number', min: '0' }))),
         h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { w.assessments.splice(i, 1); draw(); } }, icon('trash', 14), 'Remove')));
-      return [h('p', { class: 'field-hint' }, 'Each one with a date becomes a deadline; a timed exam with minutes also gets a locked exam block.'), ...rows,
+      return [h('p', { class: 'field-hint' }, 'Each one with a date becomes a deadline.'), ...rows,
         h('button', { type: 'button', class: 'btn btn-sm', id: 'sw-addassess', onclick: () => { w.assessments.push({ course: w.courses[0], kind: 'midterm', title: 'Midterm', weight_pct: 30, date: '', due_min: null, duration_min: null }); draw(); } }, icon('plus', 14), 'Add assessment')];
     }
 
@@ -368,7 +368,7 @@
   const ASSESS_OPTS = [['quiz', 'Quiz'], ['midterm', 'Midterm'], ['final', 'Final'], ['assignment', 'Assignment'], ['project', 'Project'], ['presentation', 'Presentation'], ['other', 'Other']];
   const range = (a, b) => D.label(a) + (a === b ? '' : ' – ' + D.label(b));
   const ASSESS_FIELDS = [['kind', 'Kind', ASSESS_OPTS], ['title', 'Title', 'text'], ['weight_pct', 'Weight %', 'number'], ['date', 'Date', 'date'], ['due_min', 'Time', 'time'], ['duration_min', 'Minutes', 'number'], ['room', 'Room', 'text'],
-    ['score', 'Score (empty until graded)', 'number'], ['max_score', 'Out of', 'number']];
+    ['score', 'Score', 'number'], ['max_score', 'Out of', 'number']];
   const COURSE_FIELDS = () => [['code', 'Code', 'text'], ['title', 'Title', 'text'], ['instructor', 'Instructor', 'text'], ['credits', 'Credits', 'number'],
     ['category_id', 'Category', [['', 'None']].concat(st.activeCategories().map((k) => [k.id, k.name]))]];
   const fmtG = (x) => (Math.round(x * 100) / 100).toString();
@@ -442,7 +442,7 @@
         }
         function render(id) {
           const terms = R.termsAll();
-          if (!terms.length) return h('div', { class: 'pane-empty' }, h('h3', null, 'No semester yet'), h('p', null, 'The wizard sets up the term, class times, holidays and exams in a few steps.'),
+          if (!terms.length) return h('div', { class: 'pane-empty' }, h('h3', null, 'No semester yet'),
             btn('Set up a semester…', () => { dlg.close(''); wizard(); }, 'btn-primary', 'plus'));
           if (id === 'attention') return attention();
           const kind = id[0], n = +id.slice(1);
@@ -454,7 +454,7 @@
         function attention() {
           const orph = R.orphansAll();
           return h('section', { class: 'sv-attention', id: 'sv-attention', 'aria-label': 'Needs attention' },
-            head('Needs attention', 'These session changes no longer match a class date (the term or holidays changed).'),
+            head('Needs attention', 'Class changes that no longer match a class date'),
             rows(orph.map((x) => item(x.course.title + (x.course.code ? ' (' + x.course.code + ')' : ''), D.label(x.orig_date) + ' · ' + (x.kind === 'cancel' ? 'cancelled' : 'changed'),
               x.kind === 'cancel' ? null : btn('Make a one-off block', () => act(() => { R.resolveOrphan(x, true); TB.undo.offer('Kept as a block'); })),
               btn('Delete', () => act(() => { R.resolveOrphan(x, false); TB.undo.offer('Dropped the change'); })))), 'All clear.'));
@@ -485,7 +485,7 @@
               h('div', { class: 'pane-sub-row' }, h('h4', null, 'Periods'), btn('Add period', () => rowEditor('New period', { term_id: t.id, kind: 'break', title: '', start_date: '', end_date: '', suppresses_classes: 1 }, PERIOD_FIELDS, (v) => R.saveAcademic('term_periods', v)), 'btn-ghost', 'plus')),
               rows(ctx.periods.map((p) => item(p.title || PERIOD[p.kind], range(p.start_date, p.end_date) + (p.suppresses_classes ? ' · no classes' : ''),
                 btn('Edit', () => rowEditor('Edit period', p, PERIOD_FIELDS, (v) => R.saveAcademic('term_periods', v))),
-                btn('Delete', del('term_periods', p.id, 'period')))), 'No periods. Breaks and exam weeks go here.')),
+                btn('Delete', del('term_periods', p.id, 'period')))), 'No breaks yet.')),
             h('section', { class: 'pane-card' },
               h('div', { class: 'pane-sub-row' }, h('h4', null, 'Holidays and special days'),
                 h('div', { class: 'btn-row' }, btn('Import…', () => TB.deadlinesUI.importDialog('holidays'), 'btn-ghost', 'upload'),
@@ -501,14 +501,14 @@
                 if (!(v.max > 0) || !(v.pass >= 0 && v.pass <= v.max)) throw new Error('The highest grade must be above 0 and the pass mark between 0 and it.');
                 R.setSettings({ grade_scale: { max: +v.max, pass: +v.pass } });
               }), null, 'edit')),
-            h('div', { class: 'sv-stats' }, termGpa(courses) || h('span', { class: 'muted' }, 'No GPA yet: add scores to the assessments.')),
+            h('div', { class: 'sv-stats' }, termGpa(courses) || h('span', { class: 'muted' }, 'No GPA yet')),
             courses.map((c) => h('section', { class: 'pane-card' }, h('div', { class: 'pane-sub-row' }, h('h4', null, c.title), btn('Open course', () => host.show('k' + c.id), 'btn-ghost', 'right')), gradeLine(c, R.assessmentsOf(c.id)))));
         }
         function coursePane(c, t) {
           const ms = R.meetingsOf(c.id), as = R.assessmentsOf(c.id), cat = st.cat(c.category_id);
           return h('section', { class: 'sv-course', 'data-course-id': String(c.id), style: { '--cat': cat ? cat.color : null } },
             h('div', { class: 'sv-head' }, head(c.title, [c.code, c.instructor, c.credits + ' credits', cat ? cat.name : null].filter(Boolean).join(' · '),
-              btn('Edit', () => rowEditor('Edit course', c, COURSE_FIELDS().concat([['final_grade', 'Final grade (empty until it is out)', 'number']]), (v) => {
+              btn('Edit', () => rowEditor('Edit course', c, COURSE_FIELDS().concat([['final_grade', 'Final grade', 'number']]), (v) => {
                 if (v.final_grade != null && !(v.final_grade >= 0 && v.final_grade <= scale().max)) throw new Error('The final grade must be between 0 and ' + scale().max + '.');
                 R.saveAcademic('courses', v);
               }), null, 'edit'),

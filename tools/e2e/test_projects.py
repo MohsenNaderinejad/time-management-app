@@ -143,7 +143,7 @@ T.check('phone: ⋯ menu has Projects', J("[...document.querySelectorAll('.menu-
 J("[...document.querySelectorAll('.menu-item')].find(b => b.textContent === 'Projects').click()"); time.sleep(0.6)
 T.check('phone: projects view opens as a sheet with the card', J("!!document.querySelector('dialog.sheet[open] .pj-card')"))
 J("document.querySelector('.pj-card .pj-card-open').click()"); time.sleep(0.4)
-T.check('phone: page buttons are 44 px', J("Math.min(...[...document.querySelectorAll('.pj-head .btn')].map(b => b.getBoundingClientRect().height))") >= 44)
+T.check('phone: page buttons are 44 px', J("Math.min(...[...document.querySelectorAll('.pj-head .btn')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height))") >= 44)
 shot(c, 'v3-projects-phone.png')
 T.check('console has no errors or warnings', not c.console_errors(), c.console_errors())
 T.finish(c)

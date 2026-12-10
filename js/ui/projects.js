@@ -59,6 +59,7 @@
   const bar = (v, label) => h('div', { class: 'pj-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': v == null ? null : String(Math.round(v * 100)), 'aria-label': label },
     h('span', { style: { width: (v == null ? 0 : v * 100) + '%' } }));
   function forecastChip(f) {
+    if (f.state === 'none') return null; // "no recent work" is noise on a fresh project; Stalled covers the real case
     const cls = f.state === 'behind' ? 'chip chip-danger' : f.state === 'none' ? 'chip chip-warn' : 'chip';
     return h('span', { class: cls + ' pj-forecast', title: f.eta ? 'At your recent pace: done ' + D.label(f.eta, { year: true }) : '' }, f.text);
   }
@@ -123,7 +124,7 @@
     const today = D.today();
     const all = R.listProjects();
     const wk0 = D.startOfWeek(today, st.settings.week_start);
-    const out = [h('header', { class: 'pane-head' }, h('h3', null, 'All projects'), h('p', { class: 'pane-hint' }, 'Open one on the left, or pick a card.'))];
+    const out = [h('header', { class: 'pane-head' }, h('h3', null, 'All projects'))];
     if (!all.length) out.push(h('p', { class: 'empty' }, 'No projects yet. A project holds the tasks, blocks and milestones of one finite piece of work, like a course project or contest prep. Type ', h('code', null, '+name'), ' in quick-add to link things to it.'));
     const rows = all.map((p) => {
       const s = R.projectStats(p, today);
@@ -142,17 +143,16 @@
   }
   function card(dlg, { p, s, next, week }) {
     const pr = s.progress;
-    const other = ['task', 'milestone', 'effort'].filter((k) => k !== pr.shown && pr[k] != null).map((k) => pr[k + 'Text']);
     return h('article', { class: 'pj-card', 'data-project': String(p.id), style: { '--proj': p.color || 'var(--border-strong)' } },
       h('button', { type: 'button', class: 'pj-card-open', onclick: () => go(dlg, p.id), 'aria-label': 'Open ' + p.title },
         h('span', { class: 'pj-card-title' }, p.title)),
-      h('div', { class: 'pj-progress' }, bar(pr.value, 'Progress of ' + p.title), h('span', { class: 'num' }, pct(pr.value))),
-      h('p', { class: 'pj-sub muted num' }, [pr.shown ? pr[pr.shown + 'Text'] : 'Nothing to measure yet'].concat(other).join(' · ')),
+      pr.value != null ? h('div', { class: 'pj-progress' }, bar(pr.value, 'Progress of ' + p.title), h('span', { class: 'num' }, pct(pr.value))) : null,
+      pr.shown ? h('p', { class: 'pj-sub muted num' }, pr[pr.shown + 'Text']) : null,
       h('div', { class: 'pj-chips' },
-        next ? h('span', { class: 'pj-next' }, next.title + ' ', countdownChip(next)) : null,
+        next ? h('span', { class: 'pj-next' }, next.title.startsWith(p.title) ? null : next.title + ' ', countdownChip(next)) : null,
         PJ.isOpen(p) && measurable(p, s) && pr.value !== 1 ? forecastChip(s.forecast) : null,
         stalledOf(p, s) ? h('span', { class: 'chip chip-warn pj-stalled' }, 'Stalled') : null,
-        week ? h('span', { class: 'chip num' }, D.fmtHours(week) + ' this week') : null));
+        week ? h('span', { class: 'chip num', title: 'This week' }, D.fmtHours(week)) : null));
   }
 
   // ---------- Project page ----------
@@ -177,14 +177,18 @@
         h('h3', { class: 'pj-title' }, p.title),
         h('div', { class: 'pj-meta muted' }, [course ? (course.code ? course.code + ' ' : '') + course.title : null, cat ? cat.name : null, '+' + p.slug].filter(Boolean).join(' · '),
           p.url ? h('a', { href: p.url, target: '_blank', rel: 'noopener', class: 'pj-link' }, icon('link', 12), ' Link') : null),
-        h('div', { class: 'btn-row' }, status,
-          btn('Edit', () => edit(p), { id: 'pj-edit' }, 'edit'),
-          btn(focus === p.id ? 'Show all on the calendar' : 'Only this on the calendar', () => { setFocus(focus === p.id ? null : p.id); dlg.redraw(); }, { id: 'pj-dim', 'aria-pressed': String(focus === p.id) }, 'calendar'),
-          btn('Save as template', () => saveTemplate(p), { id: 'pj-save-tpl' }, 'copy'),
-          btn('Delete…', () => remove(p).then((ok) => { if (ok) go(dlg, null); }), { id: 'pj-delete', class: 'btn btn-sm btn-ghost is-danger' }, 'trash'))),
+        h('div', { class: 'pj-actions' }, status,
+          h('details', { class: 'dmenu' },
+            h('summary', { class: 'btn btn-ghost btn-sm', 'aria-label': 'More actions', title: 'More' }, icon('more', 16)),
+            h('div', { class: 'menu-pop', role: 'menu' },
+              btn('Edit', () => edit(p), { id: 'pj-edit', role: 'menuitem' }, 'edit'),
+              btn(focus === p.id ? 'Show everything' : 'Focus calendar', () => { setFocus(focus === p.id ? null : p.id); dlg.redraw(); }, { id: 'pj-dim', role: 'menuitem', 'aria-pressed': String(focus === p.id) }, 'calendar'),
+              btn('Save as template', () => saveTemplate(p), { id: 'pj-save-tpl', role: 'menuitem' }, 'copy'),
+              h('hr'),
+              btn('Delete…', () => remove(p).then((ok) => { if (ok) go(dlg, null); }), { id: 'pj-delete', role: 'menuitem', class: 'btn btn-sm btn-ghost is-danger' }, 'trash'))))),
       h('div', { class: 'pj-progress pj-progress-lg' }, bar(s.progress.value, 'Progress'), h('span', { class: 'num' }, pct(s.progress.value))),
-      h('p', { class: 'pj-sub muted num' }, ['task', 'milestone', 'effort'].filter((k) => s.progress[k] != null).map((k) => s.progress[k + 'Text']).join(' · ') || 'Add tasks or milestones to see progress',
-        ' ', PJ.isOpen(p) && measurable(p, s) ? forecastChip(s.forecast) : null, stalledOf(p, s) ? h('span', { class: 'chip chip-warn pj-stalled' }, 'Stalled') : null),
+      s.progress.shown || stalledOf(p, s) ? h('p', { class: 'pj-sub muted num' }, s.progress.shown ? s.progress[s.progress.shown + 'Text'] : null,
+        ' ', PJ.isOpen(p) && measurable(p, s) ? forecastChip(s.forecast) : null, stalledOf(p, s) ? h('span', { class: 'chip chip-warn pj-stalled' }, 'Stalled') : null) : null,
       p.description ? h('p', { class: 'pj-desc' }, p.description) : null,
       timeline(p, s),
       h('div', { class: 'pj-section-head' }, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Tasks')),
@@ -204,14 +208,14 @@
     const ms = s.milestones.slice().sort((a, b) => a.due_ts - b.due_ts);
     const add = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', id: 'pj-add-ms', onclick: () => TB.deadlinesUI.openDialog(null, { project_id: p.id, kind: 'milestone', category_id: p.category_id }) }, icon('plus', 14), 'Milestone');
     if (!ms.length) return h('section', { class: 'pj-tl-wrap' }, h('div', { class: 'pj-section-head' }, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Milestones')), add),
-      h('p', { class: 'field-hint' }, 'No milestones. A finish line gives the project a countdown, slack and Plan backwards.'));
+      h('p', { class: 'muted' }, 'No milestones yet.'));
     const items = [];
     let todayPut = false;
     for (const d of ms) {
       if (!todayPut && d.due_ts > now) { items.push(h('li', { class: 'pj-today', 'aria-label': 'Today' }, h('span', null, 'Today'))); todayPut = true; }
       items.push(h('li', { class: 'pj-dot' + (d.is_final ? ' is-final' : ''), 'data-tier': DL.tier(d, now) },
         h('button', { type: 'button', class: 'pj-dot-btn', onclick: () => TB.deadlinesUI.detail(d) }, h('span', { class: 'pj-dot-mark', 'aria-hidden': 'true' }),
-          h('span', { class: 'pj-dot-title' }, d.title + (d.is_final ? ' (finish)' : '')), h('span', { class: 'pj-dot-date num' }, D.label(d.due_date)), countdownChip(d))));
+          h('span', { class: 'pj-dot-title' }, d.is_final ? 'Finish' : d.title), countdownChip(d))));
     }
     if (!todayPut) items.push(h('li', { class: 'pj-today', 'aria-label': 'Today' }, h('span', null, 'Today')));
     return h('section', { class: 'pj-tl-wrap' }, h('div', { class: 'pj-section-head' }, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Milestones')), add),
@@ -219,7 +223,7 @@
   }
 
   function addTask(p) {
-    const inp = h('input', { class: 'input', id: 'pj-add-task', placeholder: 'Add a task… (~2h for an estimate)', autocomplete: 'off', 'aria-label': 'New task' });
+    const inp = h('input', { class: 'input', id: 'pj-add-task', placeholder: 'Add a task', title: 'End with ~2h to set an estimate', autocomplete: 'off', 'aria-label': 'New task' });
     inp.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !inp.value.trim()) return;
       e.preventDefault();
@@ -242,7 +246,7 @@
       h('div', { class: 'pj-task-line' }, done,
         h('span', { class: 'pj-task-title' }, t.title),
         t.estimate_min ? h('span', { class: 'muted num' }, '~' + D.fmtDuration(t.estimate_min)) : null,
-        h('button', { type: 'button', class: 'btn btn-ghost btn-sm pj-check-toggle', 'aria-expanded': String(expanded), onclick: () => { if (expanded) openChecklists.delete(t.id); else openChecklists.add(t.id); TB.bus.emit('data:changed'); } },
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm pj-check-toggle' + (items ? ' has-items' : ''), 'aria-expanded': String(expanded), onclick: () => { if (expanded) openChecklists.delete(t.id); else openChecklists.add(t.id); TB.bus.emit('data:changed'); } },
           items ? items.done + '/' + items.total : 'Checklist'),
         t.status === 'open' && !opts.board ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm pj-sched', onclick: () => scheduleTask(p, t) }, 'Schedule') : null,
         msSel),
@@ -280,7 +284,7 @@
       if (!tasks.length && g.id == null && s.milestones.length) return null;
       return dropZone(h('section', { class: 'pj-group', 'data-milestone': g.id == null ? '' : String(g.id) },
         h('h4', { class: 'pj-group-title' }, g.title, g.d ? h('span', { class: 'muted num' }, ' · ' + D.label(g.d.due_date)) : null, h('span', { class: 'muted num' }, ' · ' + tasks.filter((t) => t.status === 'done').length + '/' + tasks.length)),
-        tasks.length ? h('ul', { class: 'pj-tasks' }, tasks.map((t) => taskRow(p, t, s, { milestoneSelect: TB.device.isPhone }))) : h('p', { class: 'field-hint' }, TB.device.isPhone ? 'No tasks' : 'Drag tasks here')),
+        tasks.length ? h('ul', { class: 'pj-tasks' }, tasks.map((t) => taskRow(p, t, s, { milestoneSelect: TB.device.isPhone }))) : h('div', { class: 'pj-drop-empty', 'aria-hidden': 'true' })),
       (t) => { if ((t.milestone_id || null) !== g.id) act(() => R.updateTask(t.id, { milestone_id: g.id })); });
     }));
   }
@@ -318,16 +322,18 @@
   function schedule(p, s) {
     const next = upcoming(p.id, 7);
     const fin = s.final && DL.isOpen(s.final) ? s.final : null;
+    if (!next.length && !fin) return null;
     return h('section', { class: 'pj-schedule', id: 'pj-schedule' },
       h('div', { class: 'pj-section-head' }, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Next 7 days')),
-        fin ? h('button', { type: 'button', class: 'btn btn-sm', id: 'pj-plan', onclick: () => { const d = document.querySelector('dialog[open]'); if (d) d.close(''); TB.deadlinesUI.plan(fin); } }, 'Plan backwards to ' + fin.title) : null),
+        fin ? h('button', { type: 'button', class: 'btn btn-sm', id: 'pj-plan', title: 'Plan work back from ' + fin.title, onclick: () => { const d = document.querySelector('dialog[open]'); if (d) d.close(''); TB.deadlinesUI.plan(fin); } }, 'Plan backwards') : null),
       next.length ? h('ul', { class: 'dl-work' }, next.map((o) => h('li', { class: 'num' }, D.label(o.date) + ' ' + D.fmtMin(o.start_min) + '–' + D.fmtMin(o.end_min) + ' · ' + o.title)))
-        : h('p', { class: 'field-hint' }, 'Nothing planned. Schedule a task, or Plan backwards from the finish line.'));
+        : h('p', { class: 'muted' }, 'Nothing planned yet.'));
   }
   function weeks(p) {
     const ws = weekMinutes(p.id, 8);
+    if (!ws.some((w) => w.min)) return null;
     const max = Math.max(60, ...ws.map((w) => w.min));
-    return h('section', { class: 'pj-time' }, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Time per week · last 8 weeks')),
+    return h('section', { class: 'pj-time' }, h('h3', { class: 'inbox-section-title' }, h('span', null, 'Hours per week')),
       h('div', { class: 'pj-weeks', role: 'list' }, ws.map((w, i) => h('div', { class: 'pj-week', role: 'listitem', 'aria-label': 'Week of ' + D.label(w.w) + ': ' + D.fmtHours(w.min) },
         h('span', { class: 'pj-week-val num' }, w.min ? D.fmtHours(w.min) : ''),
         h('span', { class: 'pj-week-bar', style: { height: Math.round((w.min / max) * 100) + '%' } }),
@@ -358,11 +364,14 @@
     let out = null;
     const fieldsOf = () => [field('pe-title', 'Title', f.title),
       h('div', { class: 'row' }, field('pe-status', 'Status', f.status), field('pe-priority', 'Priority', f.priority), field('pe-color', 'Color', f.color)),
+      isNew ? h('div', { class: 'row' }, field('pe-fdate', 'Due', f.fdate), field('pe-ftime', 'Time', f.ftime)) : null,
       h('div', { class: 'row' }, field('pe-cat', 'Category', f.cat), field('pe-course', 'Course', f.course)),
-      isNew ? h('div', { class: 'row' }, field('pe-fdate', 'Finish line (optional)', f.fdate), field('pe-ftime', 'Time', f.ftime)) : null,
-      h('div', { class: 'row' }, field('pe-effort', 'Whole effort (hours, optional)', f.effort), field('pe-start', 'Starts', f.start)),
-      field('pe-url', 'Link', f.url, 'Repo, Drive folder or contest page'),
-      field('pe-desc', 'Notes', f.desc)];
+      h('details', { class: 'pe-more', open: !isNew && !!(v.effort_min || v.start_date || v.url || v.description) },
+        h('summary', null, 'More'),
+        h('div', { class: 'stack' },
+          h('div', { class: 'row' }, field('pe-effort', 'Total hours', f.effort), field('pe-start', 'Starts', f.start)),
+          field('pe-url', 'Link', f.url),
+          field('pe-desc', 'Notes', f.desc)))];
     // Throws a message for the form to show.
     function save() {
       const title = f.title.value.trim();

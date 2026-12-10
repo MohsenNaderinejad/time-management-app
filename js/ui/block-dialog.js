@@ -171,7 +171,7 @@
       title: isNew ? 'New block' : 'Edit block',
       build(dlg) {
         const form = h('form', { class: 'dlg-body stack', novalidate: true, id: 'bd-form' },
-          isNew && v.touchHint ? h('p', { class: 'field-hint', id: 'bd-touch-hint' }, 'Tip: to pick the time on the calendar, press and hold for a moment until the block appears, then drag.') : null,
+          isNew && v.touchHint ? h('p', { class: 'field-hint', id: 'bd-touch-hint' }, 'Tip: press and hold on the calendar, then drag.') : null,
           h('div', { class: 'field' }, h('label', { for: 'bd-title' }, 'Title'), f.title),
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'bd-date' }, 'Date'), f.date),
@@ -180,8 +180,6 @@
           h('div', { class: 'row' },
             h('div', { class: 'field' }, h('label', { for: 'bd-cat' }, 'Category'), f.cat),
             rule ? null : h('div', { class: 'field' }, h('label', { for: 'bd-repeat' }, 'Repeat'), f.repeat)),
-          h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'bd-project' }, 'Project'), f.project),
-            f.deadline ? h('div', { class: 'field' }, h('label', { for: 'bd-deadline' }, 'Work for deadline'), f.deadline) : null),
           rule ? h('p', { class: 'field-hint repeat-line' }, icon('repeat', 12), ' ', repeatText, ' ',
             h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-repeat-change', onclick: async () => {
               const r = await TB.repeatDialog.open({ date: occ.rule_date, rrule: (pattern || rule).rrule, count: (pattern || rule).count, until: (pattern || rule).until });
@@ -189,9 +187,12 @@
             } }, 'Change…'), ' ',
             h('button', { type: 'button', class: 'btn btn-sm', id: 'bd-series-options', title: 'Pause, skip holidays, extra or skipped dates', onclick: () => TB.series.open(rule.id) }, 'Options…')) : null,
           isNew ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Status'), statusPills),
-          h('label', { class: 'radio-row', for: 'bd-locked' }, f.locked, icon('lock', 14), ' Locked', h('span', { class: 'field-hint' }, rule ? ' · every occurrence; never swapped, bumped or shifted' : ' · never swapped, bumped or shifted')),
-          task ? h('p', { class: 'field-hint' }, 'Scheduled from inbox task: ', h('strong', null, task.title), task.status === 'done' ? ' (done)' : '') : null,
-          h('div', { class: 'field' }, h('label', { for: 'bd-notes' }, 'Notes'), f.notes),
+          task ? h('p', { class: 'field-hint' }, 'From task: ', h('strong', null, task.title), task.status === 'done' ? ' (done)' : '') : null,
+          TB.dom.more(!!((rule ? rule.project_id : v.project_id) || v.deadline_id || f.locked.checked || v.notes),
+            h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'bd-project' }, 'Project'), f.project),
+              f.deadline ? h('div', { class: 'field' }, h('label', { for: 'bd-deadline' }, 'For deadline'), f.deadline) : null),
+            h('label', { class: 'radio-row', for: 'bd-locked', title: 'Never swapped, bumped or shifted' + (rule ? ' (every date)' : '') }, f.locked, icon('lock', 14), ' Locked'),
+            h('div', { class: 'field' }, h('label', { for: 'bd-notes' }, 'Notes'), f.notes)),
           err);
         form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
         TB.projectsUI.linkCategory(f.project, f.cat);

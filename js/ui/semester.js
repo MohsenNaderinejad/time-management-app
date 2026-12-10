@@ -37,16 +37,17 @@
         const status = (s) => act(() => { R.sessionChange(x, { status: s }, (s === 'done' ? 'Attended ' : s === 'skipped' ? 'Skipped ' : 'Reset ') + '"' + occ.title + '"'); done('"' + occ.title + '" ' + STATUS[s].toLowerCase()); });
         const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
         dlg.append(h('div', { class: 'dlg-body stack' },
-          h('p', { class: 'muted num' }, [D.label(occ.date, { long: true }), D.fmtMin(occ.start_min) + '–' + D.fmtMin(occ.end_min), TYPE[occ.type], occ.room, c ? c.name : null].filter(Boolean).join(' · ')),
-          wk ? h('p', { class: 'field-hint' }, wk.text + (x.orig_date && x.orig_date !== occ.date ? ' · moved from ' + D.label(x.orig_date) : '') + (x.kind === 'extra' ? ' · make-up' : '')) : null,
+          h('p', { class: 'ss-when num' }, D.label(occ.date, { long: true }) + ' · ' + D.fmtMin(occ.start_min) + '–' + D.fmtMin(occ.end_min)),
+          h('p', { class: 'muted num' }, [TYPE[occ.type], occ.room, c && !occ.title.includes(c.name) ? c.name : null, wk ? wk.text : null,
+            x.orig_date && x.orig_date !== occ.date ? 'moved from ' + D.label(x.orig_date) : null, x.kind === 'extra' ? 'make-up' : null].filter(Boolean).join(' · ')),
           h('div', { class: 'seg', role: 'group', 'aria-label': 'Attendance' },
             ['done', 'skipped', 'planned'].map((s) => h('button', { type: 'button', class: 'seg-btn', id: 'ss-' + s, 'aria-pressed': String(occ.status === s), onclick: () => status(s) }, STATUS[s]))),
           field('ss-note', 'Note', f.note),
-          h('details', { class: 'repeat-advanced', id: 'ss-move' }, h('summary', null, 'Move or change room'),
-            h('div', { class: 'stack' }, h('div', { class: 'row' }, field('ss-date', 'Date', f.date), field('ss-start', 'Start', f.start), field('ss-end', 'End', f.end)), field('ss-room', 'Room', f.room))),
+          h('details', { class: 'more-opts', id: 'ss-move' }, h('summary', null, icon('right', 14), h('span', null, 'Move or change room')),
+            h('div', { class: 'more-opts-body' }, h('div', { class: 'row' }, field('ss-date', 'Date', f.date), field('ss-start', 'Start', f.start), field('ss-end', 'End', f.end)), field('ss-room', 'Room', f.room))),
           err),
         h('div', { class: 'dlg-foot' },
-          h('button', { type: 'button', class: 'btn btn-danger', id: 'ss-cancel', onclick: () => act(() => { R.sessionChange(x, { kind: 'cancel' }, 'Cancelled "' + occ.title + '" on ' + D.label(occ.date)); done('"' + occ.title + '" cancelled on ' + D.label(occ.date)); }) }, 'Cancel session'),
+          h('button', { type: 'button', class: 'btn btn-danger', id: 'ss-cancel', title: 'No class this day', onclick: () => act(() => { R.sessionChange(x, { kind: 'cancel' }, 'Cancelled "' + occ.title + '" on ' + D.label(occ.date)); done('"' + occ.title + '" cancelled on ' + D.label(occ.date)); }) }, 'No class'),
           h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Close'),
           h('button', { type: 'button', class: 'btn btn-primary', id: 'ss-save', onclick: () => {
@@ -115,14 +116,14 @@
         dlg.append(h('div', { class: 'dlg-body stack' },
           existing.length ? h('ul', { class: 'dl-work' }, existing.map((o) => h('li', null, o.title || o.kind, ' ',
             h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => { dlg.close(''); act(() => { R.deleteOverride(o.id); TB.undo.offer('Removed ' + (o.title || o.kind)); }); } }, 'Remove')))) : null,
-          h('h3', { class: 'inbox-section-title' }, h('span', null, 'University closed')),
-          h('div', { class: 'row' }, field('dm-until', 'Through', until), field('dm-title', 'Reason', title)),
+          h('h3', { class: 'inbox-section-title' }, h('span', null, 'Day off')),
+          h('div', { class: 'row' }, field('dm-until', 'Until', until), field('dm-title', 'Reason', title)),
           h('button', { type: 'button', class: 'btn', id: 'dm-close', onclick: () => {
             if (!D.isValid(until.value) || until.value < d) return;
             dlg.close(''); act(() => { R.closeDays(d, until.value, title.value); TB.undo.offer('University closed; classes removed'); });
-          } }, 'Close the university'),
-          h('h3', { class: 'inbox-section-title' }, h('span', null, 'Runs another day\'s timetable')),
-          h('div', { class: 'row' }, field('dm-follows', 'Follows', wd),
+          } }, 'Cancel classes'),
+          h('h3', { class: 'inbox-section-title' }, h('span', null, 'Swap timetable')),
+          h('div', { class: 'row row-end' }, field('dm-follows', 'Run the classes of', wd),
             h('button', { type: 'button', class: 'btn', id: 'dm-follow', onclick: () => { dlg.close(''); act(() => { R.followsDay(d, +wd.value); TB.undo.offer(D.label(d) + ' follows ' + D.DOW_LONG[+wd.value]); }); } }, 'Set'))),
         h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Done')));
       },

@@ -411,8 +411,8 @@
       title: 'Export to calendar',
       build(dlg) {
         dlg.append(h('div', { class: 'dlg-body stack' },
-          h('p', null, 'Makes an .ics file with your open deadlines for the next 12 months and their reminders. Open it with your calendar app; its alarms ring even when Timebox is closed.'),
-          h('p', { class: 'field-hint' }, 'It is a snapshot: export again after changes. Some calendars add duplicates on re-import; others update by UID.'),
+          h('p', null, 'Your open deadlines, with reminders, for your phone\'s calendar.'),
+          h('p', { class: 'field-hint' }, 'Export again after changes.'),
           h('div', { class: 'field' }, h('label', { for: 'ics-format' }, 'Format'), fmt)),
         h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }),
           h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
@@ -542,7 +542,7 @@
         const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
         const form = h('form', { class: 'dlg-body stack', id: 'ext-form', novalidate: true },
           h('p', { class: 'field-hint' }, 'Now due ' + DL.dueText(d, z)),
-          h('div', { class: 'row' }, field('ext-date', 'New date', f.date), field('ext-time', 'Time (empty = all day)', f.time)),
+          h('div', { class: 'row' }, field('ext-date', 'New date', f.date), field('ext-time', 'Time', f.time)),
           field('ext-tz', 'Time zone', f.tz), field('ext-reason', 'Reason (optional)', f.reason), err);
         form.addEventListener('submit', (e) => {
           e.preventDefault();
@@ -568,7 +568,7 @@
     const v = d || Object.assign({ title: '', kind: 'homework', due_date: st.anchor >= D.today() ? st.anchor : D.today(), due_min: 1439, tz: st.settings.default_deadline_tz,
       hardness: 'hard', informational: 0, priority: 2, effort_min: null, category_id: null, url: '', location: '', notes: '' }, prefill);
     const f = {
-      title: h('input', { class: 'input', id: 'dl-title', value: v.title, autofocus: true, maxlength: '200', autocomplete: 'off' }),
+      title: h('input', { class: 'input', id: 'dl-title', value: v.title, autofocus: true, maxlength: '200', autocomplete: 'off', placeholder: 'e.g. Homework 4' }),
       kind: h('select', { class: 'select', id: 'dl-kind' }, DL.KINDS.map((k) => h('option', { value: k, selected: k === v.kind }, KIND_LABEL[k]))),
       date: h('input', { class: 'input', id: 'dl-date', type: 'date', value: v.due_date }),
       time: h('input', { class: 'input', id: 'dl-time', type: 'time', step: '60', value: v.due_min == null ? '' : D.fmtMin(v.due_min) }),
@@ -691,7 +691,7 @@
       const tz = tzValue();
       if (D.isValid(day) && TZ.isValidZone(tz)) {
         const tmp = { due_date: day, due_min: f.time.value ? minOf(f.time.value) : null, tz };
-        zoneHint.textContent = f.time.value ? (tz === zone() ? '' : 'Your time: ' + DL.dueText(tmp, zone()).split(' · ').pop()) : 'No time: due by the end of the day in this zone.';
+        zoneHint.textContent = f.time.value ? (tz === zone() ? '' : 'Your time: ' + DL.dueText(tmp, zone()).split(' · ').pop()) : 'All day';
       } else zoneHint.textContent = tz && f.tz.value === 'other' ? 'Unknown zone. Use a name like Europe/Paris.' : '';
     }
     for (const el of [f.date, f.time, f.tz, f.tzOther]) { el.addEventListener('input', hints); el.addEventListener('change', hints); }
@@ -703,6 +703,9 @@
       act(() => { R.deleteDeadline(d.id); dlg.close('deleted'); TB.undo.offer('Deleted deadline "' + d.title + '"'); });
     }
 
+    // "More options" starts open only when something in it is already set.
+    const advanced = !isNew && !!(rule || v.effort_min || v.project_id || v.parent_id || v.start_by || v.buffer_min || v.url || v.location || v.notes ||
+      v.informational || v.hardness === 'soft' || v.priority !== 2 || v.tz !== st.settings.default_deadline_tz);
     return modal({
       title: isNew ? 'New deadline' : rule ? 'Edit repeating deadline' : 'Edit deadline',
       build(dlg) {
@@ -710,25 +713,22 @@
         const form = h('form', { class: 'dlg-body stack', id: 'dl-form', novalidate: true },
           tplOf ? h('p', { class: 'dl-series-note' }, 'Only ' + D.label(d.series_date) + ' of a repeating deadline. ',
             h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-edit-series', onclick: () => { dlg.close(''); openDialog(tplOf); } }, 'Edit the series')) : null,
-          f.tpl ? field('dl-template', 'Template', f.tpl) : null,
           field('dl-title', 'Title', f.title),
-          h('div', { class: 'row' }, field('dl-kind', 'Kind', f.kind), field('dl-prio', 'Priority', f.prio)),
-          h('div', { class: 'row' }, field('dl-date', 'Due date', f.date, dateHint), field('dl-time', 'Time (empty = all day)', f.time)),
-          h('div', { class: 'field' }, h('label', { for: 'dl-tz' }, 'Time zone'), f.tz, f.tzOther, zoneHint),
-          f.repeat ? field('dl-repeat', 'Repeat', f.repeat) : null,
+          h('div', { class: 'row' }, field('dl-date', 'Due', f.date, dateHint), field('dl-time', 'Time', f.time, zoneHint)),
+          h('div', { class: 'row' }, field('dl-kind', 'Kind', f.kind), field('dl-cat', 'Category', f.cat)),
           stepsBox,
-          h('div', { class: 'row' }, field('dl-hard', 'Type', f.hard), field('dl-effort', 'Effort (min)', f.effort)),
-          h('div', { class: 'row row-top' }, field('dl-startby', 'Can start from (optional)', f.startBy),
-            field('dl-buffer', 'Buffer before (min)', f.buffer, h('span', { class: 'field-hint' }, 'Finish this early. Empty: ' + st.settings.hard_buffer_pct + ' % of the effort for hard deadlines'))),
-          h('label', { class: 'radio-row' }, f.info, 'Informational (an event or result day: countdown only, no effort)'),
-          h('div', { class: 'row' }, field('dl-cat', 'Category', f.cat), rule || tplOf ? null : field('dl-parent', 'Part of', f.parent)),
-          rule || tplOf ? null : h('div', { class: 'row row-top' }, field('dl-project', 'Project (makes it a milestone)', f.project),
-            h('label', { class: 'radio-row pj-final-row' }, f.final, 'The project\'s finish line')),
-          h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'dl-rem-label' }, 'Remind me before'), remBox,
-            h('div', { class: 'row rem-custom' }, remCustom, remUnit, h('button', { type: 'button', class: 'btn btn-sm', onclick: addCustom }, 'Add')),
-            h('span', { class: 'field-hint' }, 'Alarms ring from your calendar app after Export to calendar; Timebox cannot alert you while it is closed.')),
-          h('details', { class: 'repeat-advanced', open: !!(v.url || v.location || v.notes) }, h('summary', null, 'Link, place, notes'),
-            h('div', { class: 'stack' }, field('dl-url', 'Link', f.url), field('dl-loc', 'Location', f.location), field('dl-notes', 'Notes', f.notes))),
+          TB.dom.more(advanced,
+            f.tpl ? field('dl-template', 'Start from a template', f.tpl) : null,
+            f.repeat ? field('dl-repeat', 'Repeat', f.repeat) : null,
+            h('div', { class: 'row' }, h('div', { class: 'field' }, h('label', { for: 'dl-tz' }, 'Time zone'), f.tz, f.tzOther), field('dl-prio', 'Priority', f.prio)),
+            h('div', { class: 'row' }, field('dl-effort', 'Work needed (min)', f.effort), field('dl-hard', 'Can it slip?', f.hard)),
+            h('div', { class: 'row' }, field('dl-startby', 'Start from', f.startBy), field('dl-buffer', 'Finish early by (min)', f.buffer)),
+            h('label', { class: 'radio-row' }, f.info, 'Just a date to count down to'),
+            rule || tplOf ? null : h('div', { class: 'row' }, field('dl-project', 'Project', f.project), field('dl-parent', 'Part of', f.parent)),
+            rule || tplOf ? null : h('label', { class: 'radio-row pj-final-row' }, f.final, 'Project finish line'),
+            h('div', { class: 'field', title: 'Rings in your calendar app after Export' }, h('span', { class: 'field-label', id: 'dl-rem-label' }, 'Remind me'), remBox,
+              h('div', { class: 'row rem-custom' }, remCustom, remUnit, h('button', { type: 'button', class: 'btn btn-sm', onclick: addCustom }, 'Add'))),
+            field('dl-url', 'Link', f.url), field('dl-loc', 'Place', f.location), field('dl-notes', 'Notes', f.notes)),
           err);
         form.addEventListener('submit', (e) => {
           e.preventDefault();

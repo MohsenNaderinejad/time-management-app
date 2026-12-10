@@ -183,6 +183,12 @@
     return api;
   }
 
+  // Progressive disclosure for forms: the rarely used fields, folded. Opens by itself when one of them is in use.
+  function more(open, ...kids) {
+    return h('details', { class: 'more-opts', open: !!open }, h('summary', null, icon('right', 14), h('span', null, 'More options')),
+      h('div', { class: 'more-opts-body' }, ...kids.flat().filter(Boolean)));
+  }
+
   // <details class="dmenu"> menus: close on a click outside, after picking a button inside, and on Escape.
   document.addEventListener('click', (e) => {
     for (const m of document.querySelectorAll('details.dmenu[open]')) {
@@ -195,5 +201,5 @@
     if (m) { m.removeAttribute('open'); m.querySelector('summary').focus(); e.stopPropagation(); }
   }, true);
 
-  TB.dom = { h, qs, qsa, escape, icon, modal, choose, confirm, alert, split };
+  TB.dom = { h, qs, qsa, escape, icon, modal, choose, confirm, alert, split, more };
 })();

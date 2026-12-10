@@ -80,6 +80,7 @@ T.check("online: offline edit pushed", "Offline edit" in drive_titles())
 
 A.js("window.dispatchEvent(new Event('focus'))")
 A.wait("TB.sqlite.all('SELECT title FROM blocks').some(r=>r.title==='Offline edit')", 5)
+A.wait("document.getElementById('toasts').textContent.includes('Updated from Drive')", 3)  # the toast follows the data by a tick
 T.check("other device pulls on focus with a toast", "Updated from Drive" in A.js("document.getElementById('toasts').textContent"))
 
 # ---- periodic check: no focus event needed (interval shortened for the test) ----

@@ -12,7 +12,8 @@
   function num(id, value, min, max, step) {
     return h('input', { class: 'input', id, type: 'number', min: String(min), max: String(max), step: String(step || 1), value: String(value) });
   }
-  const field = (id, label, control, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), control, hint ? h('span', { class: 'field-hint' }, hint) : null);
+  // Labels only; the longer explanation is a hover title, not more text on screen.
+  const field = (id, label, control, hint) => h('div', { class: 'field', title: hint || null }, h('label', { for: id }, label), control);
 
   // Returns an error message or '' for a candidate settings object.
   function validate(s) {
@@ -39,7 +40,7 @@
   function open() {
     const s = st.settings;
     const c = {
-      theme: select('set-theme', s.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
+      theme: select('set-theme', s.theme, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match device']]),
       calendar: select('set-calendar', s.calendar, [['gregorian', 'Gregorian (Persian dates shown small)'], ['persian', 'Persian · Solar Hijri (Gregorian shown small)']]),
       day_start_hour: select('set-start', s.day_start_hour, range(0, 23).map((x) => [x, D.fmtMin(x * 60)])),
       day_end_hour: select('set-end', s.day_end_hour, range(1, 24).map((x) => [x, D.fmtMin(x * 60)])),
@@ -84,8 +85,6 @@
       try { TB.toast.show(TB.repo.compactHistory(D.stamp(new Date(Date.now() - n * 864e5))) + ' old changes removed'); } catch (e) { TB.app.fail(e); }
     }
     const deviceInput = h('input', { class: 'input', id: 'set-device', maxlength: '30', value: TB.device.label });
-    const persistHint = h('span', { class: 'field-hint' });
-    if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => { persistHint.textContent = p ? 'Browser storage is persistent: the browser will not clear it on its own.' : 'Browser storage is not persistent yet: the browser may clear it when space runs low.'; });
     const drive = TB.storage.mode === 'gdrive';
     const copyList = h('ul', { class: 'snap-list' });
     const act = (fn) => async () => { try { await fn(); } catch (e) { TB.app.fail(e); } };
@@ -95,31 +94,28 @@
       wide: true,
       build(dlg) {
         dlg.classList.add('dlg-tall', 'dlg-split');
-        const paneHead = (title, hint) => h('header', { class: 'pane-head' }, h('h3', null, title), hint ? h('p', { class: 'pane-hint' }, hint) : null);
-        const now = h('p', { class: 'pane-note' }, icon('info', 14), 'Buttons in this section act right away; they don\'t need Save.');
-        const card = (title, hint, ...kids) => h('section', { class: 'pane-card' }, h('h4', null, title), hint ? h('p', { class: 'field-hint' }, hint) : null, ...kids);
+        const paneHead = (title) => h('header', { class: 'pane-head' }, h('h3', null, title));
+        const card = (title, hint, ...kids) => h('section', { class: 'pane-card', title: hint || null }, h('h4', null, title), ...kids);
         const panes = {
-          general: h('div', null, paneHead('General', 'How Timebox looks and the defaults for new things.'),
+          general: h('div', null, paneHead('General'),
             h('div', { class: 'settings-grid' },
               field('set-theme', 'Theme', c.theme, 'Previews now; Cancel puts it back'),
               field('set-calendar', 'Main calendar', c.calendar, 'Titles, month view and dates use it; the other calendar stays visible next to it'),
               field('set-default', 'Default block length (min)', c.default_block_min, 'For quick-add times and inbox tasks without an estimate'),
               field('set-work', 'Focus length (min)', c.pomodoro_work_min),
               field('set-break', 'Break length (min)', c.pomodoro_break_min)),
-            card('Categories', 'Names and colors of your categories.', h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.categories.open(); } }, icon('tag'), 'Edit categories…')))),
-          calendar: h('div', null, paneHead('Calendar', 'The hours and days the calendar shows.'),
+            card('Categories', null, h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.categories.open(); } }, icon('tag'), 'Edit categories…')))),
+          calendar: h('div', null, paneHead('Calendar'),
             h('div', { class: 'settings-grid' },
               field('set-week', 'Week starts on', c.week_start),
               field('set-slot', 'Grid slot', c.slot_min, 'Dragging snaps to this'),
               field('set-start', 'Day starts at', c.day_start_hour, 'First hour shown in day and week view'),
               field('set-end', 'Day ends at', c.day_end_hour),
               h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-workdays-label' }, 'Work days'),
-                h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),
-                h('span', { class: 'field-hint' }, 'What "every workday" means')),
+                h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-workdays-label' }, workBtns),),
               h('div', { class: 'field' }, h('span', { class: 'field-label', id: 'set-weekend-label' }, 'Weekend'),
-                h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-weekend-label' }, weekendBtns),
-                h('span', { class: 'field-hint' }, 'Shaded in the calendar')))),
-          deadlines: h('div', null, paneHead('Deadlines', 'Time zone, reminders, and how work is planned back from a deadline.'),
+                h('div', { class: 'day-toggles', role: 'group', 'aria-labelledby': 'set-weekend-label' }, weekendBtns),))),
+          deadlines: h('div', null, paneHead('Deadlines'),
             h('div', { class: 'settings-grid' },
               field('set-dltz', 'Time zone for new deadlines', c.default_deadline_tz, 'Each deadline can pick its own'),
               field('set-remhour', 'All-day reminders at', c.reminder_hour, 'Rung by your calendar app after Deadlines → ⋯ → Export')),
@@ -132,18 +128,16 @@
               field('set-strategy', 'Plan backwards', c.plan_strategy),
               field('set-buffer', 'Hard deadline buffer (% of effort)', c.hard_buffer_pct, 'Finish this much early when a hard deadline has no buffer of its own'),
               field('set-risk', '"At risk" when spare time is below', c.risk_k))),
-          swapping: h('div', null, paneHead('Swapping and moving', 'What happens when blocks trade places or land on each other.'),
+          swapping: h('div', null, paneHead('Swapping and moving'),
             h('div', { class: 'settings-grid settings-grid-1' },
               field('set-swapmode', 'Swapping two blocks', c.swap_mode, 'Automatic: neighbors trade places, others swap start times; asks when that would overlap'),
               field('set-overlap', 'When a moved block overlaps others', c.on_overlap, 'Shift-drop always bumps'),
               field('set-overflow', 'A bumped block that no longer fits today goes', c.bump_overflow))),
-          repeats: h('div', null, paneHead('Repeats'), now,
-            card('Pause repeats', 'Going away? Pause several repeating blocks and tasks at once; each one keeps its series.',
+          repeats: h('div', null, paneHead('Repeats'),
+            card('Pause repeats', 'Pause several repeating blocks and tasks at once',
               h('div', { class: 'btn-row' }, h('button', { type: 'button', class: 'btn', id: 'set-pause-many', onclick: () => { dlg.close(''); TB.series.pauseMany(); } }, 'Pause repeats…')))),
-          data: h('div', null, paneHead('Sync and data', 'Storage: ' + (TB.storage.label || '—') + '. ' + (TB.storage.mode === 'gdrive' ? 'Saved on this device right away, synced to Drive a few seconds after each change.'
-            : TB.storage.mode === 'local' ? 'Saved only in this browser.' : 'Saved automatically about a second after each change.')),
-            now.cloneNode(true),
-            drive || TB.adapters.gdrive.configured() ? card('Google Drive', drive ? 'This device syncs with Drive.' : 'Keep the file in Drive and use it on your phone too.',
+          data: h('div', null, paneHead('Sync and data'), h('p', { class: 'muted' }, 'Stored in ' + (TB.storage.label || '—')),
+            drive || TB.adapters.gdrive.configured() ? card('Google Drive', null,
               h('div', { class: 'btn-row' },
                 !drive ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => { dlg.close(''); act(switchToDrive)(); } }, icon('link'), 'Switch to Google Drive sync') : null,
                 drive ? h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); act(() => TB.storage.syncNow())(); } }, 'Sync now') : null,
@@ -153,12 +147,12 @@
                 h('button', { type: 'button', class: 'btn', onclick: () => TB.storage.exportFile() }, icon('download'), 'Export .sqlite'),
                 h('button', { type: 'button', class: 'btn', onclick: () => importInput.click() }, icon('upload'), 'Replace with a .sqlite…'),
                 TB.storage.mode === 'fsaccess' ? h('button', { type: 'button', class: 'btn', onclick: () => { dlg.close(''); TB.storage.saveAs().catch(TB.app.fail); } }, icon('file'), 'Save as…') : null),
-              importInput, persistHint),
+              importInput),
             h('div', { class: 'settings-grid' }, field('set-device', 'This device is called', deviceInput, 'Shown in conflict dialogs on your other devices · saved with Save')),
-            drive ? card('Conflict copies', 'Saved when you picked "Keep both" in a sync conflict, and before an app update changes the file (timebox-pre-v…). They live in Drive → Timebox.', copyList) : null,
-            card('Local snapshots', 'One copy per day is kept in this browser (last 7), taken on the first save of the day. Not synced to Drive.', snapList)),
-          history: h('div', null, paneHead('History', 'Every change is kept so it can be undone (⋯ → Changes).'), now.cloneNode(true),
-            card('Compact history', 'Deletes older entries. They can no longer be undone.', h('div', { class: 'btn-row' }, compactDays, h('button', { type: 'button', class: 'btn btn-danger', onclick: compact }, 'Compact history')))),
+            drive ? card('Conflict copies', 'From "Keep both" and app updates; in Drive → Timebox', copyList) : null,
+            card('Daily snapshots', 'Last 7 days, this browser only', snapList)),
+          history: h('div', null, paneHead('History'),
+            card('Compact history', 'Older changes can no longer be undone', h('div', { class: 'btn-row' }, compactDays, h('button', { type: 'button', class: 'btn btn-danger', onclick: compact }, 'Compact history')))),
         };
         const items = [['general', 'General'], ['calendar', 'Calendar'], ['deadlines', 'Deadlines'], ['swapping', 'Swapping'], ['repeats', 'Repeats'], ['data', 'Sync & data'], ['history', 'History']].map(([id, label]) => ({ id, label }));
         const sp = TB.dom.split({ label: 'Settings', items: () => items, panes });

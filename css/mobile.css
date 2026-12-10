@@ -159,6 +159,7 @@
   .cal-col, .block, .task, .cal-head, .month-head { touch-action: pan-y; -webkit-touch-callout: none; }
   .cal { -webkit-user-select: none; user-select: none; } /* a long-press must not start a text selection (Android cancels the touch) */
   .block-handle { display: none; touch-action: none; }
+  .more-opts > summary, .dmenu > summary.btn, .pj-head .btn { min-height: 44px; min-width: 44px; }
   .block.is-selected { overflow: visible; }
   .block.is-selected .block-handle { display: block; left: 50%; right: auto; width: 44px; height: 44px; transform: translateX(-50%); z-index: 4; }
   .block.is-selected .block-handle.top { top: -22px; }
