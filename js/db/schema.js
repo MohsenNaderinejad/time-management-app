@@ -341,6 +341,19 @@ CREATE INDEX idx_deadlines_project ON deadlines(project_id);
 CREATE INDEX idx_checklist_task ON checklist_items(task_id, sort_order);
 `,
     },
+    {
+      version: 9,
+      // Assessment deadlines and exam blocks were titled with the course code ("CS201 Midterm"); use the course name.
+      // Only titles still exactly as generated change, so anything renamed by hand is kept.
+      up: `
+UPDATE deadlines SET title = (SELECT c.title || ' ' || a.title FROM assessments a JOIN courses c ON c.id = a.course_id WHERE a.deadline_id = deadlines.id)
+WHERE EXISTS (SELECT 1 FROM assessments a JOIN courses c ON c.id = a.course_id
+  WHERE a.deadline_id = deadlines.id AND c.code <> '' AND deadlines.title = c.code || ' ' || a.title);
+UPDATE blocks SET title = (SELECT c.title || ' ' || a.title FROM assessments a JOIN courses c ON c.id = a.course_id WHERE a.block_id = blocks.id)
+WHERE EXISTS (SELECT 1 FROM assessments a JOIN courses c ON c.id = a.course_id
+  WHERE a.block_id = blocks.id AND c.code <> '' AND blocks.title = c.code || ' ' || a.title);
+`,
+    },
   ];
 
   const SETTINGS_DEFAULTS = {

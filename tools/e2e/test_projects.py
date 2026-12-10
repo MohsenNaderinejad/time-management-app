@@ -129,7 +129,7 @@ sem = {"year": {"label": "Y", "start_date": today, "end_date": add(today, 120)},
 J(f"TB.repo.createSemester({json.dumps(sem)})")
 aid = J("TB.sqlite.get(\"SELECT id FROM assessments WHERE kind = 'project'\").id")
 np = J(f"TB.repo.projectFromAssessment({aid})")
-T.check('assessment of kind project → a project with the course, its deadline the finish line', J(f"TB.repo.getProject({np}).title") == 'CS9 Final project'
+T.check('assessment of kind project → a project with the course, its deadline the finish line', J(f"TB.repo.getProject({np}).title") == 'Compilers Final project'
         and J(f"TB.repo.getProject({np}).course_id") is not None and J(f"TB.repo.finalOf({np}).due_date") == add(today, 60))
 T.check('desktop: console has no errors or warnings', not c.console_errors(), c.console_errors())
 c.close()

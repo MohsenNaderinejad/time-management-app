@@ -755,7 +755,7 @@
       if (!(row.weight_pct >= 0 && row.weight_pct <= 100)) throw new Error('Weight must be 0 to 100 %.');
       if (!(row.max_score > 0)) throw new Error('"Out of" must be above 0.');
       if (row.score != null && !(row.score >= 0)) throw new Error('Score cannot be negative.');
-      const title = (c.code ? c.code + ' ' : '') + row.title;
+      const title = c.title + ' ' + row.title; // the course name, not its code: 'Algorithm Design Midterm'
       if (a.date) {
         const dl = { title, kind: ASSESS_DL[a.kind], due_date: a.date, due_min: a.due_min == null ? null : a.due_min, course_id: c.id, category_id: c.category_id, location: row.room };
         if (a.tz) dl.tz = a.tz;
@@ -1187,7 +1187,7 @@
   function projectFromAssessment(aid) {
     const a = S.get('SELECT * FROM assessments WHERE id = ?', [aid]);
     const c = S.get('SELECT * FROM courses WHERE id = ?', [a.course_id]);
-    const title = (c.code ? c.code + ' ' : '') + (a.title || 'Project');
+    const title = c.title + ' ' + (a.title || 'Project');
     return group({ kind: 'create', label: 'Added project ' + q(title) }, () => {
       const id = createProject({ title, course_id: c.id, category_id: c.category_id || null });
       if (a.deadline_id && getDeadline(a.deadline_id)) updateRow('deadlines', a.deadline_id, { project_id: id, is_final: 1, updated_at: now() });

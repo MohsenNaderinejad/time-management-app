@@ -93,10 +93,15 @@ aid = J(f"TB.repo.saveAssessment({{course_id: {cid}, kind: 'midterm', title: 'Mi
 a = JS(f"TB.sqlite.get('SELECT * FROM assessments WHERE id = {aid}')")
 dl = JS(f"TB.repo.getDeadline({a['deadline_id']})")
 blk = JS(f"TB.sqlite.get('SELECT * FROM blocks WHERE id = {a['block_id']}')")
-T.check('assessment: exam deadline with course', dl['kind'] == 'exam' and dl['course_id'] == cid and dl['title'] == 'CS101 Midterm' and dl['due_min'] == 540, dl)
+T.check('assessment: exam deadline with course, titled by the course name', dl['kind'] == 'exam' and dl['course_id'] == cid and dl['title'] == 'Algorithms Midterm' and dl['due_min'] == 540, dl)
 T.check('assessment: locked exam block 09:00-10:30 in the course category', blk['locked'] == 1 and blk['start_min'] == 540 and blk['end_min'] == 630 and blk['category_id'] == 2, blk)
 J(f"TB.repo.saveAssessment({{id: {aid}, course_id: {cid}, kind: 'midterm', title: 'Midterm', weight_pct: 30, date: '{add(d0, 11)}', due_min: 600, duration_min: 60}})")
 T.check('editing moves deadline and block together', J(f"TB.repo.getDeadline({a['deadline_id']}).due_date") == add(d0, 11) and J(f"TB.sqlite.get('SELECT start_min FROM blocks WHERE id = {a['block_id']}').start_min") == 600)
+# v9 renames code-titled assessment deadlines/blocks to the course name, keeping hand-edited titles
+J(f"TB.sqlite.db.exec(\"UPDATE deadlines SET title = 'CS101 Midterm' WHERE id = {a['deadline_id']}; UPDATE blocks SET title = 'My own exam name' WHERE id = {a['block_id']}\")")
+J("TB.sqlite.db.exec(TB.schema.MIGRATIONS.find(m => m.version === 9).up)")
+T.check('v9: code title → course name; a hand-edited title is kept', J(f"TB.repo.getDeadline({a['deadline_id']}).title") == 'Algorithms Midterm'
+        and J(f"TB.sqlite.get('SELECT title FROM blocks WHERE id = {a['block_id']}').title") == 'My own exam name')
 J(f"TB.repo.deleteAssessment({aid}, true)")
 T.check('delete with linked removes deadline and block', not J(f"!!TB.repo.getDeadline({a['deadline_id']})") and not J(f"!!TB.sqlite.get('SELECT id FROM blocks WHERE id = {a['block_id']}')"))
 J("TB.undo.undo()"); time.sleep(0.2)
@@ -151,7 +156,7 @@ T.check('created: withdrawal deadline and last class share 5 Jan', J("TB.sqlite.
         and term['instr_end'] == '2027-01-05' and not JS("TB.state.occurrences('2027-01-06', '2027-01-20').some(o => o.source === 'class' && o.title.startsWith('CS201'))"))
 T.check('created: Yalda (Mon 21 Dec) has no lab', not JS("TB.state.occurrences('2026-12-21', '2026-12-21').some(o => o.source === 'class')"))
 T.check('created: course in a new category, exam block locked', J("TB.sqlite.get(\"SELECT c.name FROM courses x JOIN categories c ON c.id = x.category_id WHERE x.code = 'CS201'\").name") == 'CS201 Data Structures'
-        and J("TB.sqlite.get(\"SELECT locked FROM blocks WHERE title = 'CS201 Midterm'\").locked") == 1)
+        and J("TB.sqlite.get(\"SELECT locked FROM blocks WHERE title = 'Data Structures Midterm'\").locked") == 1)
 
 # ---- Semester view: an exception orphaned by moving the term start, resolved; delete a course with one undo ----
 sat = '2026-09-19'
@@ -166,10 +171,10 @@ cid2 = J("TB.sqlite.get(\"SELECT id FROM courses WHERE code = 'CS201'\").id")
 n_before = J(f"TB.sqlite.get('SELECT (SELECT COUNT(*) FROM class_meetings WHERE course_id = {cid2}) + (SELECT COUNT(*) FROM assessments WHERE course_id = {cid2}) AS n').n")
 J(f"TB.repo.deleteAcademic('courses', {cid2})")
 T.check('delete course: meetings, assessments gone; deadline kept without course', J(f"TB.sqlite.get('SELECT COUNT(*) AS n FROM class_meetings WHERE course_id = {cid2}').n") == 0
-        and J("TB.sqlite.get(\"SELECT course_id FROM deadlines WHERE title = 'CS201 Midterm'\").course_id") is None)
+        and J("TB.sqlite.get(\"SELECT course_id FROM deadlines WHERE title = 'Data Structures Midterm'\").course_id") is None)
 J("TB.undo.undo()"); time.sleep(0.3)
 T.check('one undo restores the course and everything under it', J(f"TB.sqlite.get('SELECT (SELECT COUNT(*) FROM class_meetings WHERE course_id = {cid2}) + (SELECT COUNT(*) FROM assessments WHERE course_id = {cid2}) AS n').n") == n_before
-        and J("TB.sqlite.get(\"SELECT course_id FROM deadlines WHERE title = 'CS201 Midterm'\").course_id") == cid2)
+        and J("TB.sqlite.get(\"SELECT course_id FROM deadlines WHERE title = 'Data Structures Midterm'\").course_id") == cid2)
 shot(c, 'v3-semester-view.png')
 J("document.querySelector('dialog[open]').close()"); time.sleep(0.2)
 
