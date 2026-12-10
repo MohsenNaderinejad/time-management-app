@@ -85,33 +85,45 @@
   }
 
   // ---------- Projects view ----------
-  let page = null; // project id shown, or null for the list
+  // Projects window (redesign 2026-12): the list on the left, the open project on the right; forms open in the pane.
+  let host = null;
+  const inPane = () => host && host.root.isConnected;
   function open(id) {
-    page = id == null ? null : id;
     return modal({
       title: 'Projects',
       wide: true,
       build(dlg) {
-        dlg.classList.add('dlg-tall');
-        const body = h('div', { class: 'dlg-body stack', id: 'pj-body' });
-        const draw = () => { body.replaceChildren(...(page == null ? list(dlg) : pageView(dlg, page)).filter(Boolean)); TB.bus.emit('deadlines:rendered'); };
-        dlg.redraw = draw;
-        const unsub = TB.bus.on('data:changed', () => { if (dlg.isConnected) draw(); });
-        dlg.addEventListener('close', unsub);
-        dlg.append(body);
-        draw();
+        dlg.classList.add('dlg-tall', 'dlg-split');
+        const items = () => {
+          const all = R.listProjects(), today = D.today();
+          const out = [{ id: 'all', label: 'All projects', meta: all.length }];
+          for (const status of PJ.STATUSES) {
+            const group = all.filter((p) => p.status === status);
+            if (group.length) out.push({ heading: PJ.LABEL[status] }, ...group.map((p) => { const v = R.projectStats(p, today).progress.value; return { id: 'p' + p.id, label: p.title, meta: v == null ? null : pct(v) }; }));
+          }
+          return out;
+        };
+        const sp = TB.dom.split({ label: 'Projects', items, start: id == null ? undefined : 'p' + id,
+          render: (k) => { const out = k === 'all' || k == null ? list(dlg) : pageView(dlg, +k.slice(1)); requestAnimationFrame(() => TB.bus.emit('deadlines:rendered')); return out; },
+          navHead: () => h('div', { class: 'pj-nav-new' },
+            h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'pj-new', onclick: () => edit(null).then((nid) => { if (nid) go(dlg, nid); }) }, icon('plus', 14), 'New project'),
+            h('button', { type: 'button', class: 'btn btn-sm', id: 'pj-new-tpl', onclick: () => fromTemplate().then((nid) => { if (nid) go(dlg, nid); }) }, 'From template…')) });
+        sp.root.id = 'pj-body';
+        host = sp;
+        dlg.redraw = () => sp.refresh();
+        const unsub = TB.bus.on('data:changed', () => { if (dlg.isConnected) sp.refresh(); });
+        dlg.addEventListener('close', () => { unsub(); if (host === sp) host = null; });
+        dlg.append(sp.root);
       },
     });
   }
-  const go = (dlg, id) => { page = id; dlg.redraw(); dlg.querySelector('.dlg-body').scrollTop = 0; };
+  const go = (dlg, id) => host.show(id == null ? 'all' : 'p' + id);
 
   function list(dlg) {
     const today = D.today();
     const all = R.listProjects();
     const wk0 = D.startOfWeek(today, st.settings.week_start);
-    const out = [h('div', { class: 'btn-row' },
-      h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'pj-new', onclick: () => edit(null).then((id) => { if (id) go(dlg, id); }) }, icon('plus', 14), 'New project…'),
-      h('button', { type: 'button', class: 'btn btn-sm', id: 'pj-new-tpl', onclick: () => fromTemplate().then((id) => { if (id) go(dlg, id); }) }, 'From a template…'))];
+    const out = [h('header', { class: 'pane-head' }, h('h3', null, 'All projects'), h('p', { class: 'pane-hint' }, 'Open one on the left, or pick a card.'))];
     if (!all.length) out.push(h('p', { class: 'empty' }, 'No projects yet. A project holds the tasks, blocks and milestones of one finite piece of work, like a course project or contest prep. Type ', h('code', null, '+name'), ' in quick-add to link things to it.'));
     const rows = all.map((p) => {
       const s = R.projectStats(p, today);
@@ -148,7 +160,7 @@
   let openChecklists = new Set();
   function pageView(dlg, id) {
     const p = R.getProject(id);
-    if (!p) { page = null; return list(dlg); }
+    if (!p) return list(dlg);
     const today = D.today();
     const s = R.projectStats(p, today);
     const btn = (label, run, extra, ic) => h('button', Object.assign({ type: 'button', class: 'btn btn-sm btn-ghost', onclick: run }, extra), ic ? icon(ic, 14) : null, label);
@@ -344,34 +356,36 @@
     };
     const err = h('p', { class: 'field-error', role: 'alert', id: 'pe-error' });
     let out = null;
+    const fieldsOf = () => [field('pe-title', 'Title', f.title),
+      h('div', { class: 'row' }, field('pe-status', 'Status', f.status), field('pe-priority', 'Priority', f.priority), field('pe-color', 'Color', f.color)),
+      h('div', { class: 'row' }, field('pe-cat', 'Category', f.cat), field('pe-course', 'Course', f.course)),
+      isNew ? h('div', { class: 'row' }, field('pe-fdate', 'Finish line (optional)', f.fdate), field('pe-ftime', 'Time', f.ftime)) : null,
+      h('div', { class: 'row' }, field('pe-effort', 'Whole effort (hours, optional)', f.effort), field('pe-start', 'Starts', f.start)),
+      field('pe-url', 'Link', f.url, 'Repo, Drive folder or contest page'),
+      field('pe-desc', 'Notes', f.desc)];
+    // Throws a message for the form to show.
+    function save() {
+      const title = f.title.value.trim();
+      if (!title) { f.title.setAttribute('aria-invalid', 'true'); throw new Error('Title is required.'); }
+      const effort = f.effort.value ? Math.round(+f.effort.value * 60) : null;
+      const row = { title, status: f.status.value, priority: +f.priority.value, color: f.color.value, category_id: f.cat.value ? +f.cat.value : null,
+        course_id: f.course.value ? +f.course.value : null, effort_min: effort || null, start_date: f.start.value || null, url: f.url.value.trim(), description: f.desc.value };
+      if (isNew) {
+        if (f.fdate.value) {
+          const m = /^(\d{2}):(\d{2})$/.exec(f.ftime.value);
+          row.final = { due_date: f.fdate.value, due_min: m ? +m[1] * 60 + +m[2] : null, tz: st.settings.default_deadline_tz };
+        }
+        out = R.createProject(row);
+      } else { R.updateProject(p.id, row); out = p.id; }
+    }
+    if (inPane()) return host.edit({ title: isNew ? 'New project' : 'Edit project', body: fieldsOf(), formId: 'pe-form', saveId: 'pe-save', saveLabel: isNew ? 'Create project' : 'Save', save }).then(() => out);
     return modal({
       title: isNew ? 'New project' : 'Edit project',
       build(dlg) {
-        const form = h('form', { class: 'dlg-body stack', id: 'pe-form', novalidate: true },
-          field('pe-title', 'Title', f.title),
-          h('div', { class: 'row' }, field('pe-status', 'Status', f.status), field('pe-priority', 'Priority', f.priority), field('pe-color', 'Color', f.color)),
-          h('div', { class: 'row' }, field('pe-cat', 'Category', f.cat), field('pe-course', 'Course', f.course)),
-          isNew ? h('div', { class: 'row' }, field('pe-fdate', 'Finish line (optional)', f.fdate), field('pe-ftime', 'Time', f.ftime)) : null,
-          h('div', { class: 'row' }, field('pe-effort', 'Whole effort (hours, optional)', f.effort), field('pe-start', 'Starts', f.start)),
-          field('pe-url', 'Link', f.url, 'Repo, Drive folder or contest page'),
-          field('pe-desc', 'Notes', f.desc), err);
+        const form = h('form', { class: 'dlg-body stack', id: 'pe-form', novalidate: true }, ...fieldsOf(), err);
         form.addEventListener('submit', (e) => {
           e.preventDefault();
-          const title = f.title.value.trim();
-          if (!title) { err.textContent = 'Title is required.'; f.title.setAttribute('aria-invalid', 'true'); return; }
-          const effort = f.effort.value ? Math.round(+f.effort.value * 60) : null;
-          const row = { title, status: f.status.value, priority: +f.priority.value, color: f.color.value, category_id: f.cat.value ? +f.cat.value : null,
-            course_id: f.course.value ? +f.course.value : null, effort_min: effort || null, start_date: f.start.value || null, url: f.url.value.trim(), description: f.desc.value };
-          try {
-            if (isNew) {
-              if (f.fdate.value) {
-                const m = /^(\d{2}):(\d{2})$/.exec(f.ftime.value);
-                row.final = { due_date: f.fdate.value, due_min: m ? +m[1] * 60 + +m[2] : null, tz: st.settings.default_deadline_tz };
-              }
-              out = R.createProject(row);
-            } else { R.updateProject(p.id, row); out = p.id; }
-            dlg.close('ok');
-          } catch (ex) { err.textContent = ex.message; }
+          try { save(); dlg.close('ok'); } catch (ex) { err.textContent = ex.message; }
         });
         dlg.append(form, h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
           h('button', { type: 'submit', class: 'btn btn-primary', id: 'pe-save', form: 'pe-form' }, isNew ? 'Create' : 'Save')));
@@ -397,18 +411,22 @@
     };
     sel.addEventListener('change', fillTz);
     let out = null;
+    const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
+    const body = () => [field('pt-tpl', 'Template', sel), what, field('pt-title', 'Title', title),
+      h('div', { class: 'row' }, field('pt-date', 'Finish line', date), field('pt-time', 'Time', time), field('pt-tz', 'Zone', tz))];
+    function create() {
+      const m = /^(\d{2}):(\d{2})$/.exec(time.value);
+      if (!title.value.trim() || !D.isValid(date.value)) throw new Error('A title and a finish date, please.');
+      out = R.projectFromTemplate(tpls[+sel.value], title.value.trim(), { due_date: date.value, due_min: m ? +m[1] * 60 + +m[2] : null, tz: tz.value });
+      TB.undo.offer('Added "' + title.value.trim() + '"');
+    }
+    if (inPane()) { const pr = host.edit({ title: 'New project from a template', body: body(), saveId: 'pt-go', saveLabel: 'Create project', save: create }); fillTz(); return pr.then(() => out); }
     return modal({
       title: 'New project from a template',
       build(dlg) {
-        const field = (id, label, el) => h('div', { class: 'field' }, h('label', { for: id }, label), el);
-        dlg.append(h('div', { class: 'dlg-body stack' }, field('pt-tpl', 'Template', sel), what, field('pt-title', 'Title', title),
-          h('div', { class: 'row' }, field('pt-date', 'Finish line', date), field('pt-time', 'Time', time), field('pt-tz', 'Zone', tz)), err),
+        dlg.append(h('div', { class: 'dlg-body stack' }, ...body(), err),
         h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
-          h('button', { type: 'button', class: 'btn btn-primary', id: 'pt-go', onclick: () => {
-            const m = /^(\d{2}):(\d{2})$/.exec(time.value);
-            if (!title.value.trim() || !D.isValid(date.value)) { err.textContent = 'A title and a finish date, please.'; return; }
-            try { out = R.projectFromTemplate(tpls[+sel.value], title.value.trim(), { due_date: date.value, due_min: m ? +m[1] * 60 + +m[2] : null, tz: tz.value }); dlg.close('ok'); TB.undo.offer('Added "' + title.value.trim() + '"'); } catch (e) { err.textContent = e.message; }
-          } }, 'Create')));
+          h('button', { type: 'button', class: 'btn btn-primary', id: 'pt-go', onclick: () => { try { create(); dlg.close('ok'); } catch (e) { err.textContent = e.message; } } }, 'Create')));
         fillTz();
       },
     }).then(() => out);

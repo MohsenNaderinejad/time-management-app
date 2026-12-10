@@ -40,6 +40,7 @@
     left: '<path d="m15 18-6-6 6-6"/>',
     flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
@@ -132,6 +133,56 @@
       .then((v) => v === 'ok');
   const alert = (title, text) => choose({ title, text, buttons: [{ label: 'OK', value: 'ok', kind: 'primary' }] });
 
+  // Section list + one pane (redesign 2026-12): Settings, Semester, Projects. Desktop shows both side by side; a phone shows
+  // the list first and the pane with Back. Editors open inside the pane (edit()), never as a second dialog.
+  // opts: { label, items: () => [{ id, label, meta?, tone? } | { heading }], render(id) → nodes, panes?: { id: node } (kept mounted),
+  //         navHead?: () => nodes, start?: id }
+  function split(opts) {
+    const nav = h('nav', { class: 'split-nav', 'aria-label': opts.label });
+    const pane = h('div', { class: 'split-pane', tabindex: '-1' });
+    const root = h('div', { class: 'split', 'data-view': TB.device.isPhone && opts.start == null ? 'list' : 'pane' }, nav, pane);
+    const api = { root, pane, id: null, editing: false };
+    const back = () => h('button', { type: 'button', class: 'btn btn-ghost btn-sm split-back', onclick: () => { root.dataset.view = 'list'; const b = nav.querySelector('[aria-current]'); if (b) b.focus(); } }, icon('left', 16), opts.label);
+    const ids = () => opts.items().filter((it) => it.id != null).map((it) => it.id);
+    function drawNav() {
+      nav.replaceChildren(...[].concat(opts.navHead ? opts.navHead() : []), h('ul', { class: 'split-list' }, opts.items().map((it) => it.heading != null
+        ? h('li', { class: 'split-heading' }, it.heading)
+        : h('li', null, h('button', { type: 'button', class: 'split-item', 'data-section': String(it.id), 'data-tone': it.tone || null, 'aria-current': it.id === api.id ? 'true' : null, onclick: () => api.show(it.id) },
+          h('span', { class: 'split-label' }, it.label), it.meta != null ? h('span', { class: 'split-meta num' }, it.meta) : null, icon('right', 14))))));
+    }
+    if (opts.panes) pane.append(back(), ...Object.entries(opts.panes).map(([k, el]) => { el.dataset.pane = k; el.hidden = true; return el; }));
+    function drawPane() {
+      if (api.editing) return; // never redraw an open editor under the user
+      if (opts.panes) { for (const el of pane.querySelectorAll(':scope > [data-pane]')) el.hidden = el.dataset.pane !== String(api.id); return; }
+      pane.replaceChildren(back(), h('div', { class: 'split-page' }, ...[].concat(opts.render(api.id)).flat(Infinity).filter(Boolean)));
+    }
+    api.show = (id, keepScroll) => {
+      api.id = id; api.editing = false; root.dataset.view = 'pane';
+      drawNav(); drawPane();
+      if (!keepScroll) pane.scrollTop = 0;
+    };
+    api.refresh = () => { const all = ids(); if (!all.includes(api.id)) api.id = all[0] != null ? all[0] : null; drawNav(); drawPane(); };
+    // A form inside the pane: Back/Cancel return to the section, Save runs save() (throw to show an error). → Promise<'ok'|''>
+    api.edit = (o) => new Promise((resolve) => {
+      const err = h('p', { class: 'field-error', role: 'alert' });
+      const done = (v) => { api.editing = false; drawNav(); drawPane(); resolve(v); };
+      const form = h('form', { class: 'split-form', id: o.formId || null, novalidate: true },
+        h('div', { class: 'split-form-head' }, h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => done('') }, icon('left', 16), 'Back'), h('h3', null, o.title)),
+        h('div', { class: 'split-form-body' }, ...[].concat(o.body).filter(Boolean)), err,
+        h('div', { class: 'split-form-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => done('') }, 'Cancel'),
+          h('button', { type: 'submit', class: 'btn btn-primary', id: o.saveId || null }, o.saveLabel || 'Save')));
+      form.addEventListener('submit', (e) => { e.preventDefault(); try { o.save(); done('ok'); } catch (ex) { err.textContent = ex.message; } });
+      form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(''); } });
+      api.editing = true; root.dataset.view = 'pane';
+      pane.replaceChildren(form); pane.scrollTop = 0;
+      const f = form.querySelector('.split-form-body input, .split-form-body select, .split-form-body textarea');
+      if (f && !TB.device.isPhone) f.focus();
+    });
+    api.show(opts.start != null ? opts.start : ids()[0]);
+    if (TB.device.isPhone && opts.start == null) root.dataset.view = 'list';
+    return api;
+  }
+
   // <details class="dmenu"> menus: close on a click outside, after picking a button inside, and on Escape.
   document.addEventListener('click', (e) => {
     for (const m of document.querySelectorAll('details.dmenu[open]')) {
@@ -144,5 +195,5 @@
     if (m) { m.removeAttribute('open'); m.querySelector('summary').focus(); e.stopPropagation(); }
   }, true);
 
-  TB.dom = { h, qs, qsa, escape, icon, modal, choose, confirm, alert };
+  TB.dom = { h, qs, qsa, escape, icon, modal, choose, confirm, alert, split };
 })();

@@ -64,6 +64,11 @@ T.check("settings opens as a sheet", c.js("!!document.querySelector('dialog.dlg.
 r = c.js("JSON.stringify(document.querySelector('dialog[open]').getBoundingClientRect())")
 T.check("sheet sits at the bottom, full width", '"width":390' in r, r)
 shot(c, "m-settings.png")
+T.check("phone settings start on the section list", c.js("document.querySelector('dialog[open] .split').dataset.view") == 'list' and c.js("getComputedStyle(document.querySelector('dialog[open] .split-pane')).display") == 'none')
+c.js("document.querySelector('dialog[open] [data-section=calendar]').click()"); time.sleep(0.3)
+T.check("a section opens full width with Back", c.js("(() => { const p = document.querySelector('dialog[open] .split-pane'); const b = p.querySelector('.split-back'); return getComputedStyle(document.querySelector('dialog[open] .split-nav')).display === 'none' && b.getBoundingClientRect().height > 0 && !!document.getElementById('set-start').offsetParent; })()"))
+c.js("document.querySelector('dialog[open] .split-back').click()"); time.sleep(0.3)
+T.check("Back returns to the list", c.js("document.querySelector('dialog[open] .split').dataset.view") == 'list')
 c.key("Escape", vk=27); time.sleep(0.3)
 
 # ---------- Touch gestures on the grid (section 8.4) ----------

@@ -338,20 +338,25 @@
 
   // ---------- Semester view: edit terms, periods, special days, courses, meetings, assessments; needs attention ----------
   // Small row editor: fields [key, label, kind ('text'|'date'|'time'|'number'|'check'|[options]), extra] → saves via save(row).
+  function editorFields(fields, v) {
+    return fields.map(([k, label, kind]) => {
+      const id = 'se-' + k;
+      if (kind === 'date') return dateField(id, label, v[k], (g) => { v[k] = g; });
+      if (kind === 'check') return h('label', { class: 'radio-row' }, (() => { const b = h('input', { type: 'checkbox', id, checked: !!v[k] }); b.addEventListener('change', () => { v[k] = b.checked ? 1 : 0; }); return b; })(), label);
+      if (Array.isArray(kind)) return field(id, label, sel(id, v[k] == null ? '' : v[k], kind, (x) => { v[k] = x === '' ? null : /^-?\d+$/.test(x) ? +x : x; }));
+      if (kind === 'time') return field(id, label, text(id, v[k] == null ? '' : D.fmtMin(v[k]), (x) => { v[k] = minOf(x); }, { type: 'time' }));
+      return field(id, label, text(id, v[k], (x) => { v[k] = kind === 'number' ? (x === '' ? null : +x) : x; }, kind === 'number' ? { type: 'number' } : {}));
+    });
+  }
+  let host = null; // the open Semester window's split view: editors open in its pane
   function rowEditor(title, row, fields, save) {
     const v = Object.assign({}, row);
     const err = h('p', { class: 'field-error', role: 'alert' });
+    if (host && host.root.isConnected) return host.edit({ title, body: editorFields(fields, v), formId: 'se-form', saveId: 'se-save', save: () => save(v) });
     return modal({
       title,
       build(dlg) {
-        const els = fields.map(([k, label, kind]) => {
-          const id = 'se-' + k;
-          if (kind === 'date') return dateField(id, label, v[k], (g) => { v[k] = g; });
-          if (kind === 'check') return h('label', { class: 'radio-row' }, (() => { const b = h('input', { type: 'checkbox', id, checked: !!v[k] }); b.addEventListener('change', () => { v[k] = b.checked ? 1 : 0; }); return b; })(), label);
-          if (Array.isArray(kind)) return field(id, label, sel(id, v[k] == null ? '' : v[k], kind, (x) => { v[k] = x === '' ? null : /^-?\d+$/.test(x) ? +x : x; }));
-          if (kind === 'time') return field(id, label, text(id, v[k] == null ? '' : D.fmtMin(v[k]), (x) => { v[k] = minOf(x); }, { type: 'time' }));
-          return field(id, label, text(id, v[k], (x) => { v[k] = kind === 'number' ? (x === '' ? null : +x) : x; }, kind === 'number' ? { type: 'number' } : {}));
-        });
+        const els = editorFields(fields, v);
         const form = h('form', { class: 'dlg-body stack', id: 'se-form', novalidate: true }, ...els, err);
         form.addEventListener('submit', (e) => { e.preventDefault(); try { save(v); dlg.close('ok'); } catch (ex) { err.textContent = ex.message; } });
         dlg.append(form, h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'),
@@ -398,99 +403,149 @@
     return r ? h('span', { class: 'sv-gpa num', title: 'Credit-weighted over ' + r.courses + ' course' + (r.courses === 1 ? '' : 's') + ' with a grade' }, 'GPA ' + fmtG(r.gpa) + (soFar ? ' so far' : '') + ' · ' + fmtG(r.credits) + ' cr') : null;
   }
 
-  function view() {
+  // Semester window (redesign 2026-12): per term Overview · Calendar · Grades, then one course at a time.
+  const TERM_FIELDS = [['name', 'Name', 'text'], ['start_date', 'Term starts', 'date'], ['end_date', 'Term ends', 'date'], ['instr_start', 'Classes start', 'date'], ['instr_end', 'Last day of classes', 'date'],
+    ['rotation_weeks', 'Alternating weeks', [[1, 'None'], [2, 'Odd / even'], [3, '3-week cycle'], [4, '4-week cycle']]], ['week1_slot', 'Week 1 is', [[1, 'Odd / slot 1'], [2, 'Even / slot 2'], [3, 'Slot 3'], [4, 'Slot 4']]],
+    ['week_counting', 'Count weeks', [['calendar', 'By calendar'], ['skip_breaks', 'Skip break weeks']]]];
+  const PERIOD_FIELDS = [['kind', 'Kind', PERIOD_OPTS], ['title', 'Title', 'text'], ['start_date', 'From', 'date'], ['end_date', 'To', 'date'], ['suppresses_classes', 'No classes', 'check']];
+  const MEETING_FIELDS = (t) => [['type', 'Type', TYPE_OPTS], ['weekday', 'Weekday', WD_OPTS], ['start_min', 'Start', 'time'], ['end_min', 'End', 'time'], ['room', 'Room', 'text'],
+    ['rotation_slot', 'Weeks', [['', 'Every week']].concat(Array.from({ length: t.rotation_weeks > 1 ? t.rotation_weeks : 0 }, (_, k) => [k + 1, t.rotation_weeks === 2 ? (k ? 'Even' : 'Odd') : 'Week ' + (k + 1)]))]];
+  function view(start) {
     return modal({
       title: 'Semester',
       wide: true,
       build(dlg) {
-        dlg.classList.add('dlg-tall');
-        const body = h('div', { class: 'dlg-body stack', id: 'sv-body' });
-        const rerender = () => body.replaceChildren(...content());
-        const unsub = TB.bus.on('data:changed', () => { if (dlg.isConnected) rerender(); });
-        dlg.addEventListener('close', unsub);
-        const btn = (label, run, cls, ic) => h('button', { type: 'button', class: 'btn btn-sm ' + (cls || 'btn-ghost'), onclick: run }, ic ? icon(ic, 14) : null, label);
+        dlg.classList.add('dlg-tall', 'dlg-split');
+        const btn = (label, run, cls, ic, extra) => h('button', Object.assign({ type: 'button', class: 'btn btn-sm ' + (cls || 'btn-ghost'), onclick: run }, extra), ic ? icon(ic, 14) : null, label);
         const del = (table, id, what) => async () => {
           if (!(await TB.dom.confirm('Delete ' + what + '?', 'Everything under it goes too; one Undo brings it back.', 'Delete', 'danger'))) return;
           act(() => { R.deleteAcademic(table, id); TB.undo.offer('Deleted ' + what); });
         };
-        function content() {
-          const terms = R.termsAll();
+        const head = (title, hint, ...actions) => h('div', { class: 'pane-head-row' }, h('header', { class: 'pane-head' }, h('h3', null, title), hint ? h('p', { class: 'pane-hint num' }, hint) : null),
+          actions.length ? h('div', { class: 'btn-row' }, ...actions) : null);
+        const rows = (list, empty) => list.length ? h('ul', { class: 'item-list' }, list) : h('p', { class: 'item-empty' }, empty);
+        const item = (main, sub, ...actions) => h('li', { class: 'item' }, h('div', { class: 'item-text' }, h('span', { class: 'item-title' }, main), sub ? h('span', { class: 'item-sub num' }, sub) : null),
+          h('div', { class: 'item-actions' }, ...actions));
+        const termOf = (id) => R.termsAll().find((t) => t.id === id);
+        const courseOf = (id) => TB.sqlite.get('SELECT * FROM courses WHERE id = ?', [id]);
+        const nextOf = (as) => as.filter((a) => a.due_date && a.due_date >= D.today() && a.score == null).sort((x, y) => (x.due_date < y.due_date ? -1 : 1))[0];
+
+        function items() {
+          const out = [];
           const orph = R.orphansAll();
-          const sc = scale();
-          const out = [h('div', { class: 'btn-row' }, btn('New semester…', () => { dlg.close(''); wizard(); }, 'btn-primary', 'plus'),
-            h('span', { class: 'spacer' }),
-            btn('Grades out of ' + sc.max + ', pass ' + sc.pass, () => rowEditor('Grade scale', { max: sc.max, pass: sc.pass }, [['max', 'Highest grade', 'number'], ['pass', 'Pass mark', 'number']], (v) => {
-              if (!(v.max > 0) || !(v.pass >= 0 && v.pass <= v.max)) throw new Error('The highest grade must be above 0 and the pass mark between 0 and it.');
-              R.setSettings({ grade_scale: { max: +v.max, pass: +v.pass } });
-            }), null, 'edit'))];
-          if (orph.length) out.push(h('section', { class: 'sv-attention', id: 'sv-attention', 'aria-label': 'Needs attention' },
-            h('h3', { class: 'inbox-section-title is-overdue' }, h('span', null, 'Needs attention · ' + orph.length)),
-            h('p', { class: 'field-hint' }, 'These session changes no longer match a class date (the term or holidays changed).'),
-            h('ul', { class: 'dl-work' }, orph.map((x) => h('li', null, (x.course.code || x.course.title) + ' · ' + D.label(x.orig_date) + ' · ' + (x.kind === 'cancel' ? 'cancelled' : 'changed'), ' ',
-              x.kind === 'cancel' ? null : btn('Make a one-off block', () => act(() => { R.resolveOrphan(x, true); TB.undo.offer('Kept as a block'); })),
-              btn('Delete', () => act(() => { R.resolveOrphan(x, false); TB.undo.offer('Dropped the change'); })))))));
-          if (!terms.length) out.push(h('p', { class: 'empty' }, 'No semester yet. The wizard sets up the term, class times, holidays and exams in a few steps.'));
-          for (const t of terms) {
-            const ctx = R.termCtx(t);
-            const courses = R.coursesOf(t.id);
-            out.push(h('section', { class: 'sv-term', 'data-term': String(t.id) },
-              h('div', { class: 'sv-head' }, h('h3', null, t.name), h('span', { class: 'muted num' }, range(t.start_date, t.end_date) + ' · classes ' + range(t.instr_start, t.instr_end)),
-                termGpa(courses),
-                h('span', { class: 'spacer' }),
-                btn('Edit', () => rowEditor('Edit ' + t.name, t, [['name', 'Name', 'text'], ['start_date', 'Term starts', 'date'], ['end_date', 'Term ends', 'date'], ['instr_start', 'Classes start', 'date'], ['instr_end', 'Last day of classes', 'date'],
-                  ['rotation_weeks', 'Alternating weeks', [[1, 'None'], [2, 'Odd / even'], [3, '3-week cycle'], [4, '4-week cycle']]], ['week1_slot', 'Week 1 is', [[1, 'Odd / slot 1'], [2, 'Even / slot 2'], [3, 'Slot 3'], [4, 'Slot 4']]],
-                  ['week_counting', 'Count weeks', [['calendar', 'By calendar'], ['skip_breaks', 'Skip break weeks']]]], (v) => R.saveAcademic('terms', v)), null, 'edit'),
-                btn('Delete', del('terms', t.id, t.name), null, 'trash')),
-              h('h4', null, 'Periods'),
-              h('ul', { class: 'dl-work' }, ctx.periods.map((p) => h('li', null, (p.title || PERIOD[p.kind]) + ' · ' + range(p.start_date, p.end_date) + (p.suppresses_classes ? ' · no classes' : ''), ' ',
-                btn('Edit', () => rowEditor('Edit period', p, [['kind', 'Kind', PERIOD_OPTS], ['title', 'Title', 'text'], ['start_date', 'From', 'date'], ['end_date', 'To', 'date'], ['suppresses_classes', 'No classes', 'check']], (v) => R.saveAcademic('term_periods', v))),
-                btn('Delete', del('term_periods', p.id, 'period'))))),
-              btn('Add period', () => rowEditor('New period', { term_id: t.id, kind: 'break', title: '', start_date: '', end_date: '', suppresses_classes: 1 }, [['kind', 'Kind', PERIOD_OPTS], ['title', 'Title', 'text'], ['start_date', 'From', 'date'], ['end_date', 'To', 'date'], ['suppresses_classes', 'No classes', 'check']], (v) => R.saveAcademic('term_periods', v)), null, 'plus'),
-              h('h4', null, 'Holidays and special days'),
-              h('ul', { class: 'dl-work' }, ctx.overrides.filter((o) => o.date >= t.start_date && o.date <= t.end_date).map((o) => h('li', null, D.label(o.date) + ' · ' + D.alt(o.date) + ' · ' + (o.kind === 'follows' ? 'follows ' + D.DOW_LONG[o.follows_weekday] : o.title || o.kind), ' ',
-                btn('Delete', () => act(() => { R.deleteOverride(o.id); TB.undo.offer('Removed ' + (o.title || o.kind)); }))))),
-              btn('Import holidays…', () => TB.deadlinesUI.importDialog('holidays'), null, 'upload'),
-              btn('Add holiday', () => rowEditor('New holiday', { date: '', kind: 'holiday', title: '', term_id: null, follows_weekday: null, source: 'manual' }, [['date', 'Date', 'date'], ['title', 'Title', 'text'], ['kind', 'Kind', [['holiday', 'Holiday'], ['closure', 'Closure']]]], (v) => R.saveAcademic('day_overrides', v)), null, 'plus'),
-              h('h4', null, 'Courses'),
-              courses.map((c) => {
-                const ms = R.meetingsOf(c.id), as = R.assessmentsOf(c.id), cat = st.cat(c.category_id);
-                return h('div', { class: 'sw-card', 'data-course-id': String(c.id), style: { '--cat': cat ? cat.color : null } },
-                  h('div', { class: 'sv-head' }, h('b', null, (c.code ? c.code + ' ' : '') + c.title), h('span', { class: 'muted' }, [c.instructor, c.credits + ' cr', cat ? cat.name : null].filter(Boolean).join(' · ')), h('span', { class: 'spacer' }),
-                    btn('Edit', () => rowEditor('Edit course', c, COURSE_FIELDS().concat([['final_grade', 'Final grade (empty until it is out)', 'number']]), (v) => {
-                      if (v.final_grade != null && !(v.final_grade >= 0 && v.final_grade <= scale().max)) throw new Error('The final grade must be between 0 and ' + scale().max + '.');
-                      R.saveAcademic('courses', v);
-                    }), null, 'edit'),
-                    btn('Delete', del('courses', c.id, c.title), null, 'trash')),
-                  h('ul', { class: 'dl-work' }, ms.map((m) => h('li', null, TYPE[m.type] + ' · ' + D.DOW_LONG[m.weekday] + ' ' + D.fmtMin(m.start_min) + '–' + D.fmtMin(m.end_min) + (m.room ? ' · ' + m.room : '') + (m.rotation_slot ? (t.rotation_weeks === 2 ? (m.rotation_slot === 1 ? ' · odd weeks' : ' · even weeks') : ' · week ' + m.rotation_slot) : ''), ' ',
-                    btn('Edit', () => rowEditor('Edit meeting', m, [['type', 'Type', TYPE_OPTS], ['weekday', 'Weekday', WD_OPTS], ['start_min', 'Start', 'time'], ['end_min', 'End', 'time'], ['room', 'Room', 'text'],
-                      ['rotation_slot', 'Weeks', [['', 'Every week']].concat(Array.from({ length: t.rotation_weeks > 1 ? t.rotation_weeks : 0 }, (_, k) => [k + 1, t.rotation_weeks === 2 ? (k ? 'Even' : 'Odd') : 'Week ' + (k + 1)]))]], (v) => R.saveAcademic('class_meetings', v))),
-                    btn('Delete', del('class_meetings', m.id, 'meeting'))))),
-                  btn('Add meeting', () => rowEditor('New meeting', { course_id: c.id, type: 'lecture', weekday: t.wkst, start_min: 600, end_min: 690, room: '', rotation_slot: null }, [['type', 'Type', TYPE_OPTS], ['weekday', 'Weekday', WD_OPTS], ['start_min', 'Start', 'time'], ['end_min', 'End', 'time'], ['room', 'Room', 'text']], (v) => R.saveAcademic('class_meetings', v)), null, 'plus'),
-                  gradeLine(c, as),
-                  h('ul', { class: 'dl-work' }, as.map((a) => h('li', null, a.title + ' · ' + a.weight_pct + ' %' + (a.score != null ? ' · ' + fmtG(a.score) + '/' + fmtG(a.max_score) : '') + (a.due_date ? ' · ' + D.label(a.due_date) + (a.due_min != null ? ' ' + D.fmtMin(a.due_min) : '') : ''), ' ',
-                    a.kind === 'project' && a.deadline_id && R.getDeadline(a.deadline_id) && !R.getDeadline(a.deadline_id).project_id
-                      ? btn('Create a project for this', () => { const id = act(() => R.projectFromAssessment(a.id)); if (id) { TB.undo.offer('Project created; its deadline is the finish line'); dlg.close(''); TB.projectsUI.open(id); } }, 'btn-ghost sv-mkproj', 'folder') : null,
-                    btn('Edit', () => rowEditor('Edit assessment', Object.assign({}, a, { date: a.due_date }), ASSESS_FIELDS, (v) => R.saveAssessment(v))),
-                    btn('Delete', async () => {
-                      const linked = a.deadline_id || a.block_id;
-                      const v = linked ? await TB.dom.choose({ title: 'Delete ' + a.title + '?', text: 'Its deadline' + (a.block_id ? ' and exam block' : '') + ' can go too.', buttons: [{ label: 'Cancel', value: '' }, { label: 'Keep the deadline', value: 'keep' }, { label: 'Delete both', value: 'both', kind: 'danger' }] }) : 'keep';
-                      if (v) act(() => { R.deleteAssessment(a.id, v === 'both'); TB.undo.offer('Deleted ' + a.title); });
-                    })))),
-                  btn('Add assessment', () => rowEditor('New assessment', { course_id: c.id, kind: 'midterm', title: '', weight_pct: 0, date: '', due_min: null, duration_min: null, room: '', score: null, max_score: scale().max }, ASSESS_FIELDS, (v) => R.saveAssessment(v)), null, 'plus'));
-              }),
-              btn('Add course', () => rowEditor('New course', { term_id: t.id, code: '', title: '', instructor: '', credits: 3, category_id: null, notes: '' }, COURSE_FIELDS(), (v) => R.saveAcademic('courses', v)), null, 'plus')));
+          if (orph.length) out.push({ id: 'attention', label: 'Needs attention', meta: orph.length, tone: 'danger' });
+          for (const t of R.termsAll()) {
+            out.push({ heading: t.name }, { id: 't' + t.id, label: 'Overview' }, { id: 'c' + t.id, label: 'Holidays and breaks' }, { id: 'g' + t.id, label: 'Grades' });
+            for (const c of R.coursesOf(t.id)) out.push({ id: 'k' + c.id, label: c.title, meta: c.code || null });
           }
           return out;
         }
-        dlg.append(body);
-        rerender();
+        function render(id) {
+          const terms = R.termsAll();
+          if (!terms.length) return h('div', { class: 'pane-empty' }, h('h3', null, 'No semester yet'), h('p', null, 'The wizard sets up the term, class times, holidays and exams in a few steps.'),
+            btn('Set up a semester…', () => { dlg.close(''); wizard(); }, 'btn-primary', 'plus'));
+          if (id === 'attention') return attention();
+          const kind = id[0], n = +id.slice(1);
+          if (kind === 'k') { const c = courseOf(n); return c ? coursePane(c, termOf(c.term_id)) : null; }
+          const t = termOf(n);
+          if (!t) return null;
+          return kind === 'c' ? calendarPane(t) : kind === 'g' ? gradesPane(t) : overview(t);
+        }
+        function attention() {
+          const orph = R.orphansAll();
+          return h('section', { class: 'sv-attention', id: 'sv-attention', 'aria-label': 'Needs attention' },
+            head('Needs attention', 'These session changes no longer match a class date (the term or holidays changed).'),
+            rows(orph.map((x) => item(x.course.title + (x.course.code ? ' (' + x.course.code + ')' : ''), D.label(x.orig_date) + ' · ' + (x.kind === 'cancel' ? 'cancelled' : 'changed'),
+              x.kind === 'cancel' ? null : btn('Make a one-off block', () => act(() => { R.resolveOrphan(x, true); TB.undo.offer('Kept as a block'); })),
+              btn('Delete', () => act(() => { R.resolveOrphan(x, false); TB.undo.offer('Dropped the change'); })))), 'All clear.'));
+        }
+        function overview(t) {
+          const courses = R.coursesOf(t.id);
+          return h('section', { class: 'sv-term', 'data-term': String(t.id) },
+            head(t.name, range(t.start_date, t.end_date) + ' · classes ' + range(t.instr_start, t.instr_end),
+              btn('Edit term', () => rowEditor('Edit ' + t.name, t, TERM_FIELDS, (v) => R.saveAcademic('terms', v)), null, 'edit'),
+              btn('Delete…', del('terms', t.id, t.name), 'btn-ghost is-danger', 'trash')),
+            h('div', { class: 'sv-stats' }, termGpa(courses), h('span', { class: 'chip num' }, courses.length + ' course' + (courses.length === 1 ? '' : 's'))),
+            h('div', { class: 'pane-sub-row' }, h('h4', { class: 'pane-sub' }, 'Courses'), btn('Add course', () => rowEditor('New course', { term_id: t.id, code: '', title: '', instructor: '', credits: 3, category_id: null, notes: '' }, COURSE_FIELDS(), (v) => R.saveAcademic('courses', v)), 'btn-primary', 'plus')),
+            courses.length ? h('div', { class: 'sv-course-grid' }, courses.map((c) => {
+              const as = R.assessmentsOf(c.id), nx = nextOf(as), cat = st.cat(c.category_id), g = TB.academic.grades(as, scale().max).grade;
+              return h('button', { type: 'button', class: 'sv-course-card', style: { '--cat': cat ? cat.color : null }, onclick: () => host.show('k' + c.id) },
+                h('span', { class: 'sv-cc-title' }, c.title),
+                h('span', { class: 'sv-cc-sub' }, [c.code, c.credits + ' cr', c.instructor].filter(Boolean).join(' · ')),
+                h('span', { class: 'sv-cc-sub num' }, c.final_grade != null ? 'Final ' + fmtG(c.final_grade) : g != null ? 'So far ' + fmtG(g) + ' / ' + scale().max : 'No scores yet'),
+                nx ? h('span', { class: 'sv-cc-next num' }, 'Next: ' + nx.title + ' · ' + D.label(nx.due_date)) : null);
+            })) : h('p', { class: 'item-empty' }, 'No courses yet.'));
+        }
+        function calendarPane(t) {
+          const ctx = R.termCtx(t);
+          const days = ctx.overrides.filter((o) => o.date >= t.start_date && o.date <= t.end_date);
+          return h('section', { 'data-term': String(t.id) },
+            head('Holidays and breaks', t.name + ' · ' + range(t.start_date, t.end_date)),
+            h('section', { class: 'pane-card' },
+              h('div', { class: 'pane-sub-row' }, h('h4', null, 'Periods'), btn('Add period', () => rowEditor('New period', { term_id: t.id, kind: 'break', title: '', start_date: '', end_date: '', suppresses_classes: 1 }, PERIOD_FIELDS, (v) => R.saveAcademic('term_periods', v)), 'btn-ghost', 'plus')),
+              rows(ctx.periods.map((p) => item(p.title || PERIOD[p.kind], range(p.start_date, p.end_date) + (p.suppresses_classes ? ' · no classes' : ''),
+                btn('Edit', () => rowEditor('Edit period', p, PERIOD_FIELDS, (v) => R.saveAcademic('term_periods', v))),
+                btn('Delete', del('term_periods', p.id, 'period')))), 'No periods. Breaks and exam weeks go here.')),
+            h('section', { class: 'pane-card' },
+              h('div', { class: 'pane-sub-row' }, h('h4', null, 'Holidays and special days'),
+                h('div', { class: 'btn-row' }, btn('Import…', () => TB.deadlinesUI.importDialog('holidays'), 'btn-ghost', 'upload'),
+                  btn('Add holiday', () => rowEditor('New holiday', { date: '', kind: 'holiday', title: '', term_id: null, follows_weekday: null, source: 'manual' }, [['date', 'Date', 'date'], ['title', 'Title', 'text'], ['kind', 'Kind', [['holiday', 'Holiday'], ['closure', 'Closure']]]], (v) => R.saveAcademic('day_overrides', v)), 'btn-primary', 'plus'))),
+              rows(days.map((o) => item(o.kind === 'follows' ? 'Follows ' + D.DOW_LONG[o.follows_weekday] : o.title || o.kind, D.label(o.date) + ' · ' + D.alt(o.date),
+                btn('Delete', () => act(() => { R.deleteOverride(o.id); TB.undo.offer('Removed ' + (o.title || o.kind)); })))), 'No holidays in this term.')));
+        }
+        function gradesPane(t) {
+          const sc = scale(), courses = R.coursesOf(t.id);
+          return h('section', { class: 'sv-term', 'data-term': String(t.id) },
+            head('Grades', t.name,
+              btn('Grades out of ' + sc.max + ', pass ' + sc.pass, () => rowEditor('Grade scale', { max: sc.max, pass: sc.pass }, [['max', 'Highest grade', 'number'], ['pass', 'Pass mark', 'number']], (v) => {
+                if (!(v.max > 0) || !(v.pass >= 0 && v.pass <= v.max)) throw new Error('The highest grade must be above 0 and the pass mark between 0 and it.');
+                R.setSettings({ grade_scale: { max: +v.max, pass: +v.pass } });
+              }), null, 'edit')),
+            h('div', { class: 'sv-stats' }, termGpa(courses) || h('span', { class: 'muted' }, 'No GPA yet: add scores to the assessments.')),
+            courses.map((c) => h('section', { class: 'pane-card' }, h('div', { class: 'pane-sub-row' }, h('h4', null, c.title), btn('Open course', () => host.show('k' + c.id), 'btn-ghost', 'right')), gradeLine(c, R.assessmentsOf(c.id)))));
+        }
+        function coursePane(c, t) {
+          const ms = R.meetingsOf(c.id), as = R.assessmentsOf(c.id), cat = st.cat(c.category_id);
+          return h('section', { class: 'sv-course', 'data-course-id': String(c.id), style: { '--cat': cat ? cat.color : null } },
+            h('div', { class: 'sv-head' }, head(c.title, [c.code, c.instructor, c.credits + ' credits', cat ? cat.name : null].filter(Boolean).join(' · '),
+              btn('Edit', () => rowEditor('Edit course', c, COURSE_FIELDS().concat([['final_grade', 'Final grade (empty until it is out)', 'number']]), (v) => {
+                if (v.final_grade != null && !(v.final_grade >= 0 && v.final_grade <= scale().max)) throw new Error('The final grade must be between 0 and ' + scale().max + '.');
+                R.saveAcademic('courses', v);
+              }), null, 'edit'),
+              btn('Delete…', del('courses', c.id, c.title), 'btn-ghost is-danger', 'trash'))),
+            h('section', { class: 'pane-card' }, h('h4', null, 'Grade'), gradeLine(c, as)),
+            h('section', { class: 'pane-card' },
+              h('div', { class: 'pane-sub-row' }, h('h4', null, 'Assessments'), btn('Add assessment', () => rowEditor('New assessment', { course_id: c.id, kind: 'midterm', title: '', weight_pct: 0, date: '', due_min: null, duration_min: null, room: '', score: null, max_score: scale().max }, ASSESS_FIELDS, (v) => R.saveAssessment(v)), 'btn-primary', 'plus')),
+              rows(as.map((a) => item(a.title, [a.weight_pct + ' %', a.score != null ? fmtG(a.score) + '/' + fmtG(a.max_score) : null, a.due_date ? D.label(a.due_date) + (a.due_min != null ? ' ' + D.fmtMin(a.due_min) : '') : null].filter(Boolean).join(' · '),
+                a.kind === 'project' && a.deadline_id && R.getDeadline(a.deadline_id) && !R.getDeadline(a.deadline_id).project_id
+                  ? btn('Create a project', () => { const id = act(() => R.projectFromAssessment(a.id)); if (id) { TB.undo.offer('Project created; its deadline is the finish line'); dlg.close(''); TB.projectsUI.open(id); } }, 'btn-ghost sv-mkproj', 'folder') : null,
+                btn('Edit', () => rowEditor('Edit assessment', Object.assign({}, a, { date: a.due_date }), ASSESS_FIELDS, (v) => R.saveAssessment(v))),
+                btn('Delete', async () => {
+                  const linked = a.deadline_id || a.block_id;
+                  const v = linked ? await TB.dom.choose({ title: 'Delete ' + a.title + '?', text: 'Its deadline' + (a.block_id ? ' and exam block' : '') + ' can go too.', buttons: [{ label: 'Cancel', value: '' }, { label: 'Keep the deadline', value: 'keep' }, { label: 'Delete both', value: 'both', kind: 'danger' }] }) : 'keep';
+                  if (v) act(() => { R.deleteAssessment(a.id, v === 'both'); TB.undo.offer('Deleted ' + a.title); });
+                }))), 'No exams or assignments yet.')),
+            h('section', { class: 'pane-card' },
+              h('div', { class: 'pane-sub-row' }, h('h4', null, 'Class times'), btn('Add meeting', () => rowEditor('New meeting', { course_id: c.id, type: 'lecture', weekday: t.wkst, start_min: 600, end_min: 690, room: '', rotation_slot: null }, MEETING_FIELDS(t).slice(0, 5), (v) => R.saveAcademic('class_meetings', v)), 'btn-ghost', 'plus')),
+              rows(ms.map((m) => item(TYPE[m.type] + ' · ' + D.DOW_LONG[m.weekday], D.fmtMin(m.start_min) + '–' + D.fmtMin(m.end_min) + (m.room ? ' · ' + m.room : '') + (m.rotation_slot ? (t.rotation_weeks === 2 ? (m.rotation_slot === 1 ? ' · odd weeks' : ' · even weeks') : ' · week ' + m.rotation_slot) : ''),
+                btn('Edit', () => rowEditor('Edit meeting', m, MEETING_FIELDS(t), (v) => R.saveAcademic('class_meetings', v))),
+                btn('Delete', del('class_meetings', m.id, 'meeting')))), 'No class times.')));
+        }
+
+        const sp = TB.dom.split({ label: 'Semester', items, render, start,
+          navHead: () => h('button', { type: 'button', class: 'btn btn-sm sv-new', onclick: () => { dlg.close(''); wizard(); } }, icon('plus', 14), 'New semester…') });
+        sp.root.id = 'sv-body';
+        host = sp;
+        const unsub = TB.bus.on('data:changed', () => { if (dlg.isConnected) sp.refresh(); });
+        dlg.addEventListener('close', () => { unsub(); if (host === sp) host = null; });
+        dlg.append(sp.root);
       },
     });
   }
 
   TB.bus.on('app:mounted', () => {
     const b = document.getElementById('btn-semester');
-    if (b) { b.append(icon('school')); b.addEventListener('click', view); }
+    if (b) { b.append(icon('school')); b.addEventListener('click', () => view()); }
   });
   TB.semesterView = { open: view, wizard, parseCoursesCsv, parseHolidaysCsv, solarIn };
 })();
