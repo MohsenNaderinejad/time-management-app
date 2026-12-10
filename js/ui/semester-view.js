@@ -362,6 +362,41 @@
   const PERIOD_OPTS = Object.entries(PERIOD), TYPE_OPTS = Object.entries(TYPE), WD_OPTS = WD_ORDER.map((x) => [x, D.DOW_LONG[x]]);
   const ASSESS_OPTS = [['quiz', 'Quiz'], ['midterm', 'Midterm'], ['final', 'Final'], ['assignment', 'Assignment'], ['project', 'Project'], ['presentation', 'Presentation'], ['other', 'Other']];
   const range = (a, b) => D.label(a) + (a === b ? '' : ' – ' + D.label(b));
+  const ASSESS_FIELDS = [['kind', 'Kind', ASSESS_OPTS], ['title', 'Title', 'text'], ['weight_pct', 'Weight %', 'number'], ['date', 'Date', 'date'], ['due_min', 'Time', 'time'], ['duration_min', 'Minutes', 'number'], ['room', 'Room', 'text'],
+    ['score', 'Score (empty until graded)', 'number'], ['max_score', 'Out of', 'number']];
+  const COURSE_FIELDS = () => [['code', 'Code', 'text'], ['title', 'Title', 'text'], ['instructor', 'Instructor', 'text'], ['credits', 'Credits', 'number'],
+    ['category_id', 'Category', [['', 'None']].concat(st.activeCategories().map((k) => [k.id, k.name]))]];
+  const fmtG = (x) => (Math.round(x * 100) / 100).toString();
+  const scale = () => Object.assign({ max: 20, pass: 10 }, st.settings.grade_scale);
+  // Grade line of a course (8.7): so far, weights check, target and what the rest needs.
+  function gradeLine(c, as) {
+    const { max, pass } = scale();
+    const g = TB.academic.grades(as, max);
+    const targets = st.settings.grade_targets || {};
+    const t = targets[c.id] != null ? targets[c.id] : pass;
+    const target = h('input', { class: 'input num', type: 'number', min: '0', max: String(max), step: '0.25', id: 'sv-target-' + c.id, value: String(t), 'aria-label': 'Target grade for ' + c.title,
+      onchange: (e) => { const v = +e.target.value; if (e.target.value !== '' && v >= 0 && v <= max) act(() => R.setSettings({ grade_targets: Object.assign({}, targets, { [c.id]: v }) })); } });
+    const n = g.need(t);
+    const needText = !as.length ? null : n == null ? null : n.secured ? t + ' is secured.' : n.reachable ? 'Need ' + fmtG(n.need) + ' on average in the remaining ' + fmtG(g.totalW - g.gradedW) + ' %.' : 'Not reachable (needs ' + fmtG(n.need) + ' on average).';
+    return h('div', { class: 'sv-grade', 'data-grade-course': String(c.id) },
+      h('span', null, c.final_grade != null ? 'Final grade ' + fmtG(c.final_grade) + ' / ' + max : g.grade == null ? 'No scores yet' : 'So far ' + fmtG(g.grade) + ' / ' + max + ' (' + fmtG(g.gradedW) + ' % graded)'),
+      as.length && Math.abs(g.totalW - 100) > 1e-9 ? h('span', { class: 'sv-warn' }, 'Weights add up to ' + fmtG(g.totalW) + ' %') : null,
+      c.final_grade == null && as.length ? h('label', { class: 'sv-target', for: 'sv-target-' + c.id }, 'Target', target) : null,
+      c.final_grade == null && needText ? h('span', { class: n && !n.secured && !n.reachable ? 'sv-warn' : 'muted' }, needText) : null);
+  }
+  // GPA of a term: the final grade when set, else the grade so far.
+  function termGpa(courses) {
+    const { max } = scale();
+    let soFar = false;
+    const cs = courses.map((c) => {
+      if (c.final_grade != null) return { credits: c.credits, grade: c.final_grade };
+      const g = TB.academic.grades(R.assessmentsOf(c.id), max).grade;
+      if (g != null) soFar = true;
+      return { credits: c.credits, grade: g };
+    });
+    const r = TB.academic.gpa(cs);
+    return r ? h('span', { class: 'sv-gpa num', title: 'Credit-weighted over ' + r.courses + ' course' + (r.courses === 1 ? '' : 's') + ' with a grade' }, 'GPA ' + fmtG(r.gpa) + (soFar ? ' so far' : '') + ' · ' + fmtG(r.credits) + ' cr') : null;
+  }
 
   function view() {
     return modal({
@@ -381,7 +416,13 @@
         function content() {
           const terms = R.termsAll();
           const orph = R.orphansAll();
-          const out = [h('div', { class: 'btn-row' }, btn('New semester…', () => { dlg.close(''); wizard(); }, 'btn-primary', 'plus'))];
+          const sc = scale();
+          const out = [h('div', { class: 'btn-row' }, btn('New semester…', () => { dlg.close(''); wizard(); }, 'btn-primary', 'plus'),
+            h('span', { class: 'spacer' }),
+            btn('Grades out of ' + sc.max + ', pass ' + sc.pass, () => rowEditor('Grade scale', { max: sc.max, pass: sc.pass }, [['max', 'Highest grade', 'number'], ['pass', 'Pass mark', 'number']], (v) => {
+              if (!(v.max > 0) || !(v.pass >= 0 && v.pass <= v.max)) throw new Error('The highest grade must be above 0 and the pass mark between 0 and it.');
+              R.setSettings({ grade_scale: { max: +v.max, pass: +v.pass } });
+            }), null, 'edit'))];
           if (orph.length) out.push(h('section', { class: 'sv-attention', id: 'sv-attention', 'aria-label': 'Needs attention' },
             h('h3', { class: 'inbox-section-title is-overdue' }, h('span', null, 'Needs attention · ' + orph.length)),
             h('p', { class: 'field-hint' }, 'These session changes no longer match a class date (the term or holidays changed).'),
@@ -394,6 +435,7 @@
             const courses = R.coursesOf(t.id);
             out.push(h('section', { class: 'sv-term', 'data-term': String(t.id) },
               h('div', { class: 'sv-head' }, h('h3', null, t.name), h('span', { class: 'muted num' }, range(t.start_date, t.end_date) + ' · classes ' + range(t.instr_start, t.instr_end)),
+                termGpa(courses),
                 h('span', { class: 'spacer' }),
                 btn('Edit', () => rowEditor('Edit ' + t.name, t, [['name', 'Name', 'text'], ['start_date', 'Term starts', 'date'], ['end_date', 'Term ends', 'date'], ['instr_start', 'Classes start', 'date'], ['instr_end', 'Last day of classes', 'date'],
                   ['rotation_weeks', 'Alternating weeks', [[1, 'None'], [2, 'Odd / even'], [3, '3-week cycle'], [4, '4-week cycle']]], ['week1_slot', 'Week 1 is', [[1, 'Odd / slot 1'], [2, 'Even / slot 2'], [3, 'Slot 3'], [4, 'Slot 4']]],
@@ -413,27 +455,29 @@
                 const ms = R.meetingsOf(c.id), as = R.assessmentsOf(c.id), cat = st.cat(c.category_id);
                 return h('div', { class: 'sw-card', 'data-course-id': String(c.id), style: { '--cat': cat ? cat.color : null } },
                   h('div', { class: 'sv-head' }, h('b', null, (c.code ? c.code + ' ' : '') + c.title), h('span', { class: 'muted' }, [c.instructor, c.credits + ' cr', cat ? cat.name : null].filter(Boolean).join(' · ')), h('span', { class: 'spacer' }),
-                    btn('Edit', () => rowEditor('Edit course', c, [['code', 'Code', 'text'], ['title', 'Title', 'text'], ['instructor', 'Instructor', 'text'], ['credits', 'Credits', 'number'],
-                      ['category_id', 'Category', [['', 'None']].concat(st.activeCategories().map((k) => [k.id, k.name]))]], (v) => R.saveAcademic('courses', v)), null, 'edit'),
+                    btn('Edit', () => rowEditor('Edit course', c, COURSE_FIELDS().concat([['final_grade', 'Final grade (empty until it is out)', 'number']]), (v) => {
+                      if (v.final_grade != null && !(v.final_grade >= 0 && v.final_grade <= scale().max)) throw new Error('The final grade must be between 0 and ' + scale().max + '.');
+                      R.saveAcademic('courses', v);
+                    }), null, 'edit'),
                     btn('Delete', del('courses', c.id, c.title), null, 'trash')),
                   h('ul', { class: 'dl-work' }, ms.map((m) => h('li', null, TYPE[m.type] + ' · ' + D.DOW_LONG[m.weekday] + ' ' + D.fmtMin(m.start_min) + '–' + D.fmtMin(m.end_min) + (m.room ? ' · ' + m.room : '') + (m.rotation_slot ? (t.rotation_weeks === 2 ? (m.rotation_slot === 1 ? ' · odd weeks' : ' · even weeks') : ' · week ' + m.rotation_slot) : ''), ' ',
                     btn('Edit', () => rowEditor('Edit meeting', m, [['type', 'Type', TYPE_OPTS], ['weekday', 'Weekday', WD_OPTS], ['start_min', 'Start', 'time'], ['end_min', 'End', 'time'], ['room', 'Room', 'text'],
                       ['rotation_slot', 'Weeks', [['', 'Every week']].concat(Array.from({ length: t.rotation_weeks > 1 ? t.rotation_weeks : 0 }, (_, k) => [k + 1, t.rotation_weeks === 2 ? (k ? 'Even' : 'Odd') : 'Week ' + (k + 1)]))]], (v) => R.saveAcademic('class_meetings', v))),
                     btn('Delete', del('class_meetings', m.id, 'meeting'))))),
                   btn('Add meeting', () => rowEditor('New meeting', { course_id: c.id, type: 'lecture', weekday: t.wkst, start_min: 600, end_min: 690, room: '', rotation_slot: null }, [['type', 'Type', TYPE_OPTS], ['weekday', 'Weekday', WD_OPTS], ['start_min', 'Start', 'time'], ['end_min', 'End', 'time'], ['room', 'Room', 'text']], (v) => R.saveAcademic('class_meetings', v)), null, 'plus'),
-                  h('ul', { class: 'dl-work' }, as.map((a) => h('li', null, a.title + ' · ' + a.weight_pct + ' %' + (a.due_date ? ' · ' + D.label(a.due_date) + (a.due_min != null ? ' ' + D.fmtMin(a.due_min) : '') : ''), ' ',
+                  gradeLine(c, as),
+                  h('ul', { class: 'dl-work' }, as.map((a) => h('li', null, a.title + ' · ' + a.weight_pct + ' %' + (a.score != null ? ' · ' + fmtG(a.score) + '/' + fmtG(a.max_score) : '') + (a.due_date ? ' · ' + D.label(a.due_date) + (a.due_min != null ? ' ' + D.fmtMin(a.due_min) : '') : ''), ' ',
                     a.kind === 'project' && a.deadline_id && R.getDeadline(a.deadline_id) && !R.getDeadline(a.deadline_id).project_id
                       ? btn('Create a project for this', () => { const id = act(() => R.projectFromAssessment(a.id)); if (id) { TB.undo.offer('Project created; its deadline is the finish line'); dlg.close(''); TB.projectsUI.open(id); } }, 'btn-ghost sv-mkproj', 'folder') : null,
-                    btn('Edit', () => rowEditor('Edit assessment', Object.assign({}, a, { date: a.due_date }), [['kind', 'Kind', ASSESS_OPTS], ['title', 'Title', 'text'], ['weight_pct', 'Weight %', 'number'], ['date', 'Date', 'date'], ['due_min', 'Time', 'time'], ['duration_min', 'Minutes', 'number'], ['room', 'Room', 'text']], (v) => R.saveAssessment(v))),
+                    btn('Edit', () => rowEditor('Edit assessment', Object.assign({}, a, { date: a.due_date }), ASSESS_FIELDS, (v) => R.saveAssessment(v))),
                     btn('Delete', async () => {
                       const linked = a.deadline_id || a.block_id;
                       const v = linked ? await TB.dom.choose({ title: 'Delete ' + a.title + '?', text: 'Its deadline' + (a.block_id ? ' and exam block' : '') + ' can go too.', buttons: [{ label: 'Cancel', value: '' }, { label: 'Keep the deadline', value: 'keep' }, { label: 'Delete both', value: 'both', kind: 'danger' }] }) : 'keep';
                       if (v) act(() => { R.deleteAssessment(a.id, v === 'both'); TB.undo.offer('Deleted ' + a.title); });
                     })))),
-                  btn('Add assessment', () => rowEditor('New assessment', { course_id: c.id, kind: 'midterm', title: '', weight_pct: 0, date: '', due_min: null, duration_min: null, room: '' }, [['kind', 'Kind', ASSESS_OPTS], ['title', 'Title', 'text'], ['weight_pct', 'Weight %', 'number'], ['date', 'Date', 'date'], ['due_min', 'Time', 'time'], ['duration_min', 'Minutes', 'number'], ['room', 'Room', 'text']], (v) => R.saveAssessment(v)), null, 'plus'));
+                  btn('Add assessment', () => rowEditor('New assessment', { course_id: c.id, kind: 'midterm', title: '', weight_pct: 0, date: '', due_min: null, duration_min: null, room: '', score: null, max_score: scale().max }, ASSESS_FIELDS, (v) => R.saveAssessment(v)), null, 'plus'));
               }),
-              btn('Add course', () => rowEditor('New course', { term_id: t.id, code: '', title: '', instructor: '', credits: 3, category_id: null, notes: '' }, [['code', 'Code', 'text'], ['title', 'Title', 'text'], ['instructor', 'Instructor', 'text'], ['credits', 'Credits', 'number'],
-                ['category_id', 'Category', [['', 'None']].concat(st.activeCategories().map((k) => [k.id, k.name]))]], (v) => R.saveAcademic('courses', v)), null, 'plus')));
+              btn('Add course', () => rowEditor('New course', { term_id: t.id, code: '', title: '', instructor: '', credits: 3, category_id: null, notes: '' }, COURSE_FIELDS(), (v) => R.saveAcademic('courses', v)), null, 'plus')));
           }
           return out;
         }

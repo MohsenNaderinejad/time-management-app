@@ -93,5 +93,33 @@
     return { week: w, slot: s, text: 'Week ' + w + ' · ' + name, short: t.rotation_weeks === 2 ? (s === 1 ? 'odd' : 'even') : s + '/' + t.rotation_weeks };
   }
 
-  TB.academic = { weekIndex, slot, noClasses, effWeekday, generates, sessions, orphans, weekAnchor, weekLabel };
+  // Grades (PROMPTv3 8.7). as: assessments {weight_pct, max_score, score|null}; graded G = those with a score.
+  // → { grade (0..max, null when nothing is graded), secured (weight points), gradedW, totalW, need(t) }.
+  // need(t): average (0..max) needed on the ungraded rest for a final t; { secured: true } when already there,
+  // { reachable: false, need } when above max, null when nothing is left to grade.
+  function grades(as, max) {
+    const G = as.filter((a) => a.score != null);
+    const totalW = as.reduce((s, a) => s + (+a.weight_pct || 0), 0);
+    const gradedW = G.reduce((s, a) => s + (+a.weight_pct || 0), 0);
+    const secured = G.reduce((s, a) => s + (+a.weight_pct || 0) * a.score / a.max_score, 0);
+    const restW = totalW - gradedW;
+    return {
+      grade: gradedW > 0 ? max * secured / gradedW : null,
+      secured, gradedW, totalW,
+      need(t) {
+        if (restW <= 0) return null;
+        const n = max * ((t / max) * totalW - secured) / restW;
+        if (n <= 0) return { secured: true, need: 0 };
+        return { need: n, reachable: n <= max };
+      },
+    };
+  }
+  // Term GPA = Σ credits·grade / Σ credits over courses with a grade. cs: [{credits, grade|null}].
+  function gpa(cs) {
+    const g = cs.filter((c) => c.grade != null && c.credits > 0);
+    const cr = g.reduce((s, c) => s + c.credits, 0);
+    return cr ? { gpa: g.reduce((s, c) => s + c.credits * c.grade, 0) / cr, credits: cr, courses: g.length } : null;
+  }
+
+  TB.academic = { weekIndex, slot, noClasses, effWeekday, generates, sessions, orphans, weekAnchor, weekLabel, grades, gpa };
 })();

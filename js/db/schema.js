@@ -367,6 +367,7 @@ CREATE INDEX idx_checklist_task ON checklist_items(task_id, sort_order);
     weekend_days: [5], // shaded in the grid (8.4); Friday, Thursday optional
     swap_mode: 'auto', on_overlap: 'ask', bump_overflow: 'inbox', // swap and bump (9)
     project_stall_days: 14, project_templates: [], // projects (10): stalled after this many idle days; saved templates
+    grade_scale: { max: 20, pass: 10 }, grade_targets: {}, // grades (8.7): Iran's 0 to 20; target per course id
   };
 
   const SEED_CATEGORIES = [

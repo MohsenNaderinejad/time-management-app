@@ -48,6 +48,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const j = (v) => JSON.stringify(v);
   function eq(a, b, msg) { if (j(a) !== j(b)) throw new Error((msg ? msg + ': ' : '') + 'expected ' + j(b) + ', got ' + j(a)); }
   function ok(c, msg) { if (!c) throw new Error(msg || 'expected truthy'); }
+  function near(a, b, eps, msg) { if (!(Math.abs(a - b) <= eps)) throw new Error((msg ? msg + ": " : "") + "expected ~" + b + ", got " + a); }
   const D = TB.dates;
 
   // ---------- dates ----------
@@ -112,6 +113,22 @@ window.addEventListener('DOMContentLoaded', () => {
   const rule = (o) => Object.assign({ id: 1, title: 'R', category_id: null, notes: '', rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO', start_min: 540, end_min: 600, dtstart: '2026-11-02', until: null, count: null }, o);
   const DAILY = 'FREQ=DAILY;INTERVAL=1;WKST=MO';
   const dates = (occs) => occs.map((o) => o.date);
+  test('grades (8.7): current grade, needed average, GPA', () => {
+    const A = TB.academic;
+    const as = [{ weight_pct: 30, max_score: 20, score: 15 }, { weight_pct: 10, max_score: 10, score: 10 }, { weight_pct: 60, max_score: 20, score: null }];
+    const g = A.grades(as, 20);
+    near(g.grade, 20 * (22.5 + 10) / 40, 1e-9); // 16.25
+    near(g.secured, 32.5, 1e-9);
+    eq([g.gradedW, g.totalW], [40, 100]);
+    near(g.need(17).need, 20 * (85 - 32.5) / 60, 1e-9); // 17.5
+    ok(g.need(17).reachable);
+    ok(!g.need(20).reachable && g.need(20).need > 20, 'not reachable');
+    ok(g.need(6).secured, 'secured: 32.5 points already beat 30');
+    eq(A.grades([], 20).grade, null);
+    eq(A.grades([{ weight_pct: 100, max_score: 20, score: 18 }], 20).need(10), null); // nothing left
+    near(A.gpa([{ credits: 3, grade: 18 }, { credits: 2, grade: 13 }, { credits: 3, grade: null }]).gpa, (54 + 26) / 5, 1e-9);
+    eq(A.gpa([{ credits: 3, grade: null }]), null);
+  });
   test('recurrence: repeating task next date (6.8)', () => {
     const N = TB.recurrence.nextTaskDate;
     const wk = { rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TH;WKST=MO', dtstart: '2026-12-03', mode: 'schedule' };

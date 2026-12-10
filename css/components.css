@@ -616,3 +616,10 @@ dialog.dlg.dlg-tall > .dlg-body { flex: 1; overflow-y: auto; }
 .so-pick legend { font-size: var(--fs-12); color: var(--text-muted); padding: 0 var(--space-1); }
 @media (pointer: coarse) { .so-item { min-height: 44px; } }
 .so-add .field { flex: 1 1 140px; min-width: 0; }
+
+/* Grades (PROMPTv3 8.7) */
+.sv-grade { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0; font-size: var(--fs-13); }
+.sv-target { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); }
+.sv-target .input { width: 76px; height: 32px; }
+.sv-warn { color: var(--danger); }
+.sv-gpa { font-weight: 600; font-size: var(--fs-13); }

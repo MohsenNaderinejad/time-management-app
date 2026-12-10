@@ -7,7 +7,7 @@ import subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SUITES = ["unit", "offline", "persistence", "storage", "sync", "interactions", "tasks", "undo", "recurrence", "repeats", "deadlines", "semester", "swap", "projects", "features", "io", "contrast", "mobile", "pwa"]
+SUITES = ["unit", "offline", "persistence", "storage", "sync", "interactions", "tasks", "undo", "recurrence", "repeats", "deadlines", "semester", "grades", "swap", "projects", "features", "io", "contrast", "mobile", "pwa"]
 
 picked = sys.argv[1:] or SUITES
 failed = []

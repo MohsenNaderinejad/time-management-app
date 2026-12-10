@@ -752,6 +752,9 @@
         score: a.score == null ? null : a.score, duration_min: a.duration_min || null, room: a.room || '', notes: a.notes || '',
         deadline_id: cur ? cur.deadline_id : null, block_id: cur ? cur.block_id : null };
       if (!row.title) throw new Error('Title is required.');
+      if (!(row.weight_pct >= 0 && row.weight_pct <= 100)) throw new Error('Weight must be 0 to 100 %.');
+      if (!(row.max_score > 0)) throw new Error('"Out of" must be above 0.');
+      if (row.score != null && !(row.score >= 0)) throw new Error('Score cannot be negative.');
       const title = (c.code ? c.code + ' ' : '') + row.title;
       if (a.date) {
         const dl = { title, kind: ASSESS_DL[a.kind], due_date: a.date, due_min: a.due_min == null ? null : a.due_min, course_id: c.id, category_id: c.category_id, location: row.room };
