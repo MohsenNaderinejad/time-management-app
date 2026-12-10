@@ -449,6 +449,7 @@
               h('h4', null, 'Holidays and special days'),
               h('ul', { class: 'dl-work' }, ctx.overrides.filter((o) => o.date >= t.start_date && o.date <= t.end_date).map((o) => h('li', null, D.label(o.date) + ' · ' + D.alt(o.date) + ' · ' + (o.kind === 'follows' ? 'follows ' + D.DOW_LONG[o.follows_weekday] : o.title || o.kind), ' ',
                 btn('Delete', () => act(() => { R.deleteOverride(o.id); TB.undo.offer('Removed ' + (o.title || o.kind)); }))))),
+              btn('Import holidays…', () => TB.deadlinesUI.importDialog('holidays'), null, 'upload'),
               btn('Add holiday', () => rowEditor('New holiday', { date: '', kind: 'holiday', title: '', term_id: null, follows_weekday: null, source: 'manual' }, [['date', 'Date', 'date'], ['title', 'Title', 'text'], ['kind', 'Kind', [['holiday', 'Holiday'], ['closure', 'Closure']]]], (v) => R.saveAcademic('day_overrides', v)), null, 'plus'),
               h('h4', null, 'Courses'),
               courses.map((c) => {

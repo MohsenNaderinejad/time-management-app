@@ -803,7 +803,7 @@
     const from = TB.dates.addDays(tpl.series_through || TB.dates.addDays(rule.dtstart, -1), 1);
     if (b < from) return [];
     const rows = new Map(S.all('SELECT * FROM deadlines WHERE series_id = ?', [tpl.id]).map((r) => [r.series_date, withUid(r)]));
-    return TB.rrule.expand(rule, a > from ? a : from, b).map((d) => rows.get(d) || virtualOf(tpl, d));
+    return TB.rrule.expand(rule, a > from ? a : from, b, rcFor(rule)).map((d) => rows.get(d) || virtualOf(tpl, d));
   }
   const templates = () => S.all('SELECT * FROM deadlines WHERE rule_id IS NOT NULL');
   // Panel set per series: every overdue open instance (not informational) plus the next one.
@@ -906,6 +906,50 @@
       return id;
     });
   }
+  // ---------- Calendar file import (PROMPTv3 7.10, P2) ----------
+  // What importing `items` (TB.ics.parse) as 'holidays' or 'deadlines' would do: { add: [...], skip: [{ summary, reason }] }.
+  // Holidays: all-day dates (a repeat expands over 3 years) → day_overrides; deadlines: one each, a repeat stays a series.
+  function icsPlan(items, target) {
+    const add = [], skip = [];
+    if (target === 'holidays') {
+      const taken = new Set(S.all("SELECT date FROM day_overrides WHERE kind IN ('holiday','closure')").map((r) => r.date));
+      for (const it of items) {
+        if (it.start.min != null) { skip.push({ summary: it.summary, reason: 'has a time; holidays are whole days' }); continue; }
+        let dates = [];
+        if (it.rrule) dates = TB.rrule.expand({ rrule: it.rrule, dtstart: it.start.date, until: it.until, count: it.count }, it.start.date, TB.dates.addDays(it.start.date, 366 * 3), { exdates: it.exdates });
+        else for (let d = it.start.date; d < it.endDate && dates.length < 366; d = TB.dates.addDays(d, 1)) dates.push(d);
+        const fresh = dates.filter((d) => !taken.has(d));
+        if (!fresh.length) { skip.push({ summary: it.summary, reason: 'already a holiday' }); continue; }
+        for (const d of fresh) { taken.add(d); add.push({ date: d, title: it.summary, uid: it.uid }); }
+      }
+    } else {
+      const seen = new Set(S.all('SELECT ext_uid FROM deadlines WHERE ext_uid IS NOT NULL').map((r) => r.ext_uid));
+      for (const it of items) {
+        if (it.uid && seen.has(it.uid)) { skip.push({ summary: it.summary, reason: 'already imported' }); continue; }
+        if (it.uid) seen.add(it.uid);
+        add.push(it);
+      }
+    }
+    return { add, skip };
+  }
+  function importIcs(items, target) {
+    const plan = icsPlan(items, target);
+    if (!plan.add.length) return 0;
+    group({ kind: 'import', label: 'Imported ' + plan.add.length + (target === 'holidays' ? ' holiday' : ' deadline') + (plan.add.length === 1 ? '' : 's') + ' from a calendar file' }, () => {
+      if (target === 'holidays') {
+        for (const x of plan.add) insertRow('day_overrides', { date: x.date, kind: 'holiday', follows_weekday: null, term_id: null, title: x.title, source: 'ics', ext_uid: x.uid });
+        return;
+      }
+      for (const it of plan.add) {
+        const id = createDeadline(Object.assign({ title: it.summary, kind: 'other', due_date: it.start.date, due_min: it.start.min, ext_uid: it.uid },
+          it.start.tz ? { tz: it.start.tz } : {}, it.rrule ? { rrule: it.rrule, until: it.until, count: it.count } : {}));
+        const rule = S.get('SELECT rule_id FROM deadlines WHERE id = ?', [id]).rule_id;
+        if (rule) for (const d of new Set(it.exdates)) insertRow('rule_dates', { rule_id: rule, date: d, kind: 'ex' });
+      }
+    });
+    return plan.add.length;
+  }
+
   function updateDeadline(id, patch) {
     const d0 = getDeadline(id);
     const closing = patch.status && patch.status !== d0.status;
@@ -1160,6 +1204,7 @@
     blocksInRange, getBlock, countBlocks, createBlock, updateBlock, deleteBlock,
     getRule, rulesInRange, overridesInRange, ruleCtx, createRule, saveOccurrence, deleteOccurrence, scopesFor, orphansIfAll,
     commitPlan, setLocked,
+    icsPlan, importIcs,
     rulesAll, pausesOf, ruleDatesOf, setSkipHolidays, addPause, resumePause, addRuleDate, deleteRuleDate, hasHolidays, holidaySet,
     setTaskRepeat, skipTask, completionsOf,
     getDeadline, listDeadlines, deadlinesInRange, createDeadline, updateDeadline, deleteDeadline, recomputeDueTs, materialize, isVirtual,

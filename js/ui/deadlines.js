@@ -203,6 +203,7 @@
     return [
       h('div', { class: 'dl-toolbar' },
         all.length ? h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-export', onclick: exportDialog, title: 'Put deadlines and their reminders in your phone or computer calendar' }, icon('download', 14), 'Export to calendar') : null,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', id: 'dl-import', onclick: () => importDialog('deadlines'), title: 'Add deadlines or holidays from an .ics file' }, icon('upload', 14), 'Import'),
         h('button', { type: 'button', class: 'btn btn-primary btn-sm', id: 'dl-new', onclick: () => openDialog(null) }, icon('plus', 14), 'New deadline')),
       all.length ? h('div', { class: 'dl-toolbar dl-sortbar' }, sortSel, filterSelect(all)) : null,
       shown ? sections : h('p', { class: 'empty' }, filter ? 'Nothing matches this filter.' : 'Nothing due. Try typing "HW3 {sun 23:59} ~4h" in quick-add.'),
@@ -360,6 +361,67 @@
       },
     });
   }
+  // ---------- Import a calendar file (7.10, P2) ----------
+  // The file is untrusted: parsed into plain values and shown with text nodes only (h() never sets HTML).
+  const MAX_BYTES = 5 * 1024 * 1024, MAX_ITEMS = 5000;
+  function importDialog(target) {
+    let parsed = null;
+    const file = h('input', { type: 'file', id: 'ics-file', accept: '.ics,text/calendar', class: 'input' });
+    const radios = ['holidays', 'deadlines'].map((v) => h('input', { type: 'radio', name: 'ics-target', id: 'ics-target-' + v, value: v, checked: v === target }));
+    const preview = h('div', { class: 'stack ics-preview', id: 'ics-preview', 'aria-live': 'polite' });
+    const err = h('p', { class: 'field-error', role: 'alert' });
+    const go = h('button', { type: 'button', class: 'btn btn-primary', id: 'ics-import', disabled: true }, 'Import');
+    const pick = () => radios.find((r) => r.checked).value;
+    function draw() {
+      go.disabled = true;
+      if (!parsed) return preview.replaceChildren();
+      const plan = R.icsPlan(parsed.items, pick());
+      const skip = parsed.skipped.concat(plan.skip);
+      const line = (x) => pick() === 'holidays' ? D.label(x.date, { year: true }) + ' · ' + x.title
+        : D.label(x.start.date, { year: true }) + (x.start.min != null ? ' ' + D.fmtMin(x.start.min) + (x.start.tz !== zone() ? ' (' + x.start.tz + ')' : '') : '') + ' · ' + x.summary + (x.rrule ? ' · repeats' : '');
+      preview.replaceChildren(
+        h('p', null, h('strong', null, plan.add.length ? 'Will add ' + plan.add.length + (pick() === 'holidays' ? ' holiday' : ' deadline') + (plan.add.length === 1 ? '' : 's') : 'Nothing to add'), skip.length ? ' · ' + skip.length + ' skipped' : ''),
+        plan.add.length ? h('ul', { class: 'dl-work ics-list' }, ...plan.add.slice(0, 100).map((x) => h('li', null, line(x))), plan.add.length > 100 ? h('li', { class: 'muted' }, '… and ' + (plan.add.length - 100) + ' more') : null) : null,
+        skip.length ? h('details', null, h('summary', null, 'Skipped (' + skip.length + ')'),
+          h('ul', { class: 'dl-work ics-list' }, ...skip.slice(0, 100).map((x) => h('li', null, x.summary + ' — ' + x.reason)))) : null);
+      go.disabled = !plan.add.length;
+    }
+    file.addEventListener('change', async () => {
+      parsed = null; err.textContent = '';
+      const f = file.files[0];
+      if (f) {
+        if (f.size > MAX_BYTES) err.textContent = 'That file is over 5 MB; export a shorter range.';
+        else {
+          parsed = TB.ics.parse(await f.text(), zone());
+          if (!parsed.items.length && !parsed.skipped.length) err.textContent = 'No events or to-dos found in that file.';
+          if (parsed.items.length > MAX_ITEMS) { parsed.skipped.push({ summary: (parsed.items.length - MAX_ITEMS) + ' more', reason: 'over ' + MAX_ITEMS + ' items' }); parsed.items.length = MAX_ITEMS; }
+        }
+      }
+      draw();
+    });
+    for (const r of radios) r.addEventListener('change', draw);
+    return modal({
+      title: 'Import a calendar file',
+      build(dlg) {
+        go.addEventListener('click', () => {
+          try {
+            const n = R.importIcs(parsed.items, pick());
+            dlg.close('ok');
+            TB.undo.offer('Imported ' + n + (pick() === 'holidays' ? ' holiday' : ' deadline') + (n === 1 ? '' : 's'));
+          } catch (e) { err.textContent = e.message; }
+        });
+        dlg.append(h('div', { class: 'dlg-body stack' },
+          h('p', { class: 'field-hint' }, 'Pick an .ics file (a university calendar, a holiday list, a conference\'s dates). Nothing changes until you press Import; one Undo removes it all.'),
+          h('div', { class: 'field' }, h('label', { for: 'ics-file' }, 'File'), file),
+          h('fieldset', { class: 'ics-target' }, h('legend', null, 'Add as'),
+            h('label', { class: 'check', for: 'ics-target-holidays' }, radios[0], h('span', null, 'Holidays', h('span', { class: 'field-hint' }, ' · whole days; classes and skip-holiday repeats stop on them'))),
+            h('label', { class: 'check', for: 'ics-target-deadlines' }, radios[1], h('span', null, 'Deadlines', h('span', { class: 'field-hint' }, ' · each event or to-do; repeats stay repeats')))),
+          preview, err),
+        h('div', { class: 'dlg-foot' }, h('span', { class: 'spacer' }), h('button', { type: 'button', class: 'btn', onclick: () => dlg.close('') }, 'Cancel'), go));
+      },
+    });
+  }
+
   // Open deadlines due in the next 12 months (overdue open ones too: they still need doing).
   function icsText(vtodo, now) {
     const until = now + 366 * 864e5;
@@ -688,5 +750,5 @@
       list.length > 2 ? h('span', { class: 'month-more' }, '+' + (list.length - 2)) : null);
   }
 
-  TB.deadlinesUI = { TEMPLATES, extendDialog, panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog, plan, ghostEls, deadlineOptions, slackAll, get planning() { return planning; } };
+  TB.deadlinesUI = { TEMPLATES, extendDialog, panel, openCount, openDialog, detail, placed, chipEl, markerEl, monthChips, todayCard, icsText, exportDialog, importDialog, plan, ghostEls, deadlineOptions, slackAll, get planning() { return planning; } };
 })();

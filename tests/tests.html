@@ -113,6 +113,27 @@ window.addEventListener('DOMContentLoaded', () => {
   const rule = (o) => Object.assign({ id: 1, title: 'R', category_id: null, notes: '', rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO', start_min: 540, end_min: 600, dtstart: '2026-11-02', until: null, count: null }, o);
   const DAILY = 'FREQ=DAILY;INTERVAL=1;WKST=MO';
   const dates = (occs) => occs.map((o) => o.date);
+  test('ics import: unfold, unescape, zones, DATE end exclusive, RRULE subset, EXDATE, skips', () => {
+    const txt = ['BEGIN:VCALENDAR',
+      'BEGIN:VEVENT', 'UID:a@x', 'SUMMARY:Nowruz\\, holidays', ' and more', 'DTSTART;VALUE=DATE:20270321', 'DTEND;VALUE=DATE:20270325',
+      'BEGIN:VALARM', 'TRIGGER:-PT1H', 'SUMMARY:alarm text', 'END:VALARM', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:b@x', 'SUMMARY:Exam', 'DTSTART:20270105T053000Z', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:c@x', 'SUMMARY:Standup', 'DTSTART;TZID=Europe/Berlin:20270104T090000', 'RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=5', 'EXDATE;TZID=Europe/Berlin:20270111T090000', 'END:VEVENT',
+      'BEGIN:VTODO', 'UID:d@x', 'SUMMARY:Pay', 'DUE:20270110T120000', 'END:VTODO',
+      'BEGIN:VEVENT', 'SUMMARY:Windows zone', 'DTSTART;TZID=Pacific Standard Time:20270101T090000', 'END:VEVENT',
+      'BEGIN:VEVENT', 'SUMMARY:Hourly', 'DTSTART:20270101T090000', 'RRULE:FREQ=HOURLY', 'END:VEVENT',
+      'BEGIN:VEVENT', 'DTSTART:20270101', 'END:VEVENT',
+      'END:VCALENDAR'].join('\r\n');
+    const r = TB.ics.parse(txt, 'Asia/Tehran');
+    eq(r.items.map((x) => x.uid), ['a@x', 'b@x', 'c@x', 'd@x']);
+    const [a, b, c, d] = r.items;
+    eq([a.summary, a.start.min, a.endDate], ['Nowruz, holidaysand more', null, '2027-03-25']); // folded line joined, \, unescaped
+    eq([b.start.date, b.start.min, b.start.tz], ['2027-01-05', 9 * 60, 'Asia/Tehran']); // 05:30Z = 09:00 Tehran
+    eq([c.start.tz, c.start.min, c.rrule, c.count, c.exdates], ['Europe/Berlin', 540, 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO', 5, ['2027-01-11']]);
+    eq([d.comp, d.start.date, d.start.tz], ['VTODO', '2027-01-10', 'Asia/Tehran']); // floating → local
+    eq(r.skipped.map((x) => x.reason.split(' (')[0]), ['time zone Pacific Standard Time is not supported', 'repeat rule not supported', 'no title']);
+    eq(TB.ics.parse('<b>not a calendar<' + '/b>', 'UTC').items, []);
+  });
   test('grades (8.7): current grade, needed average, GPA', () => {
     const A = TB.academic;
     const as = [{ weight_pct: 30, max_score: 20, score: 15 }, { weight_pct: 10, max_score: 10, score: 10 }, { weight_pct: 60, max_score: 20, score: null }];

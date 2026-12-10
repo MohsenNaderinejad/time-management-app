@@ -72,5 +72,81 @@
     return src + ' = ' + w.date + ' ' + D.fmtMin(w.min) + ' ' + TZ.label(zone);
   }
 
-  TB.ics = { exportDeadlines, fold, esc, trigger, human };
+  // ---------- Import (P2) ----------
+  // Untrusted text: only parsed into plain values; the UI renders them with textContent.
+  const unesc = (s) => s.replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
+  // "DTSTART;TZID=Europe/Berlin:20270105T090000" → { name, params: {TZID, VALUE}, value }. Quoted params may hold ':'.
+  function prop(line) {
+    let i = 0, q = false;
+    for (; i < line.length; i++) { const ch = line[i]; if (ch === '"') q = !q; else if (ch === ':' && !q) break; }
+    const head = line.slice(0, i).split(';');
+    const params = {};
+    for (const p of head.slice(1)) { const k = p.indexOf('='); if (k > 0) params[p.slice(0, k).toUpperCase()] = p.slice(k + 1).replace(/^"|"$/g, ''); }
+    return { name: head[0].toUpperCase(), params, value: line.slice(i + 1) };
+  }
+  // A DATE or DATE-TIME value → { date, min (null = all day), tz } or { error }. zone = the local IANA zone.
+  function when(p, value, zone) {
+    const v = value.trim();
+    let m = /^(\d{4})(\d{2})(\d{2})$/.exec(v);
+    if (m) return { date: m[1] + '-' + m[2] + '-' + m[3], min: null, tz: null };
+    m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/.exec(v);
+    if (!m) return { error: 'unreadable date ' + v.slice(0, 40) };
+    const date = m[1] + '-' + m[2] + '-' + m[3], min = +m[4] * 60 + +m[5];
+    if (!D.isValid(date) || +m[4] > 23 || +m[5] > 59) return { error: 'impossible date ' + v.slice(0, 40) };
+    if (m[7]) return Object.assign(TZ.wallOf(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]), zone), { tz: zone }); // instant → local wall time
+    if (p.TZID) return TZ.isValidZone(p.TZID) ? { date, min, tz: p.TZID } : { error: 'time zone ' + p.TZID.slice(0, 60) + ' is not supported' };
+    return { date, min, tz: zone }; // floating → local
+  }
+
+  // text → { items: [{ uid, comp, summary, start {date,min,tz}, endDate (exclusive, all-day), rrule, until, count, exdates[] }],
+  //          skipped: [{ summary, reason }] }. VEVENT and VTODO only; alarms and other parts are ignored.
+  function parse(text, zone) {
+    const lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+    const items = [], skipped = [];
+    let cur = null, depth = 0;
+    for (const raw of lines) {
+      if (!raw) continue;
+      const p = prop(raw);
+      if (p.name === 'BEGIN') {
+        const v = p.value.toUpperCase();
+        if (!cur && (v === 'VEVENT' || v === 'VTODO')) { cur = { comp: v, props: [] }; depth = 0; } else if (cur) depth++;
+        continue;
+      }
+      if (p.name === 'END') {
+        if (cur && depth) depth--;
+        else if (cur) { finish(cur); cur = null; }
+        continue;
+      }
+      if (cur && !depth) cur.props.push(p);
+    }
+    function finish(c) {
+      const get = (n) => c.props.find((x) => x.name === n);
+      const summary = get('SUMMARY') ? unesc(get('SUMMARY').value).trim().slice(0, 200) : '';
+      const skip = (reason) => skipped.push({ summary: summary || '(no title)', reason });
+      if (!summary) return skip('no title');
+      const sp = c.comp === 'VTODO' ? get('DUE') || get('DTSTART') : get('DTSTART');
+      if (!sp) return skip('no date');
+      const start = when(sp.params, sp.value, zone);
+      if (start.error) return skip(start.error);
+      if (sp.params.VALUE === 'DATE' && start.min != null) return skip('unreadable date');
+      let endDate = D.addDays(start.date, 1);
+      const ep = c.comp === 'VEVENT' && get('DTEND');
+      if (ep && start.min == null) { const e = when(ep.params, ep.value, zone); if (!e.error && e.date > start.date) endDate = e.date; } // DATE end is exclusive
+      const item = { uid: get('UID') ? get('UID').value.trim().slice(0, 300) : null, comp: c.comp, summary, start, endDate, rrule: null, until: null, count: null, exdates: [] };
+      const rp = get('RRULE');
+      if (rp) {
+        try {
+          const r = TB.rrule.parse(rp.value.trim());
+          item.rrule = TB.rrule.validate(rp.value.trim().split(';').filter((x) => !/^(COUNT|UNTIL)=/i.test(x)).join(';'), start.date);
+          item.count = r.count; item.until = r.until;
+        } catch (e) { return skip('repeat rule not supported (' + e.message + ')'); }
+      }
+      for (const x of c.props.filter((q) => q.name === 'EXDATE'))
+        for (const v of x.value.split(',')) { const w = when(x.params, v, zone); if (!w.error) item.exdates.push(w.date); }
+      items.push(item);
+    }
+    return { items, skipped };
+  }
+
+  TB.ics = { exportDeadlines, fold, esc, trigger, human, parse };
 })();
